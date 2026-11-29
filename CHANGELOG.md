@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Configure the switcher background with `setBackgroundMode system|blur|translucent`.
+
+### Changed
+
+- Follow the current compositor blur and animation settings by default. Only
+  explicit blur temporarily enables compositor blur when it is off.
+
 ## v0.6.1
 
 ### Fixed

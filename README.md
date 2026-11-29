@@ -58,14 +58,23 @@ If `Q` brings up a save dialog, the switcher closes and focuses it.
 
 ## Customization
 
-### Background blur
+### Background style
 
-The switcher uses a frosted background when Omarchy animations are on and a
-translucent background when they are off. If compositor blur is already on,
-the switcher uses its current settings. Otherwise, the switcher applies
-Omarchy's Glassy blur settings while its backdrop is open and restores the
-previous values when it closes. Other transparent surfaces can also blur
-during that time because Hyprland's blur settings are global.
+| Mode | Behavior |
+| --- | --- |
+| `system` (default) | Use a frosted background when both Omarchy animations and Hyprland blur are enabled. Otherwise use a translucent background. Reads the compositor settings when the switcher opens. |
+| `blur` | Use a frosted background even when animations are off. If Hyprland blur is off, temporarily apply Omarchy's Glassy preset and restore the previous values when the switcher closes. Other transparent surfaces can also blur while it is open. |
+| `translucent` | Always use a translucent background. |
+
+Only `blur` can change Hyprland's global blur settings. The saved mode applies
+to the app, window, and workspace switchers the next time they open.
+
+```bash
+omarchy-shell harryxu.super-switcher backgroundMode
+omarchy-shell harryxu.super-switcher setBackgroundMode blur
+omarchy-shell harryxu.super-switcher setBackgroundMode translucent
+omarchy-shell harryxu.super-switcher setBackgroundMode system
+```
 
 ### Workspace preview settings
 

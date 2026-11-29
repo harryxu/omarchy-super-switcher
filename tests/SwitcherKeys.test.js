@@ -10,13 +10,13 @@ const keys = context.module.exports
 const plain = value => JSON.parse(JSON.stringify(value))
 const holdThresholdMs = 60
 
-test("the switcher borrows compositor blur only while needed", () => {
+test("only explicit blur borrows compositor settings, even with animations off", () => {
   const setup = keys.layerSetupCommand()
   execFileSync("lua", ["-"], { input: `
     local events, rules, changes = {}, 0, 0
     local option = "decoration.blur.enabled"
     local size = "decoration.blur.size"
-    local config = { ["animations.enabled"] = true, [option] = false, [size] = 10 }
+    local config = { ["animations.enabled"] = false, [option] = false, [size] = 10 }
     hl = {
       layer_rule = function() rules = rules + 1 end,
       on = function(event, handler) assert(not events[event]); events[event] = handler end,
@@ -31,9 +31,12 @@ test("the switcher borrows compositor blur only while needed", () => {
     assert(rules == 1 and changes == 0)
     local open, close = events["layer.opened"], events["layer.closed"]
     local bar = { namespace = "omarchy-bar", address = "0x1" }
-    local first = { namespace = "harryxu-super-switcher-backdrop", address = "0x2" }
+    local system = { namespace = "harryxu-super-switcher-system-backdrop", address = "0x4" }
+    local first = { namespace = "harryxu-super-switcher-blur-backdrop", address = "0x2" }
     local second = { namespace = first.namespace, address = "0x3" }
     open(bar)
+    open(system)
+    close(system)
     assert(not config[option])
     open(first)
     open(second)
@@ -48,11 +51,21 @@ test("the switcher borrows compositor blur only while needed", () => {
     close(first)
     assert(config[option] and changes == 2)
 
-    config[option], config["animations.enabled"] = false, false
-    open(first)
-    close(first)
-    assert(not config[option] and changes == 2)
   ` })
+})
+
+test("system blur reads both compositor options without editing them", () => {
+  for (const animations of [true, false]) {
+    for (const blur of [true, false]) {
+      const result = execFileSync("lua", ["-"], { encoding: "utf8", input: `
+        local options = { ["animations.enabled"] = ${animations}, ["decoration.blur.enabled"] = ${blur} }
+        hl = { get_config = function(key) return options[key] end }
+        local function readBlur() ${keys.systemBlurCommand()} end
+        print(readBlur())
+      ` })
+      assert.equal(result.trim(), String(animations && blur))
+    }
+  }
 })
 
 function lua(command, down = [], invokeBinding) {

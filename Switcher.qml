@@ -27,6 +27,7 @@ Item {
   property var quitRequests: []
   property var pendingCycles: []
   property string workspacePreviewMode: "static"
+  property string backgroundMode: "system"
   property string appModifier: "super"
   property string workspaceModifier: "alt"
 
@@ -55,6 +56,26 @@ Item {
     onLoadFailed: root.applyShortcutModifiers("super", "alt")
   }
 
+  FileView {
+    id: backgroundModeFile
+    path: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/omarchy/super-switcher-background-mode"
+    watchChanges: true
+    printErrors: false
+    blockWrites: true
+    onFileChanged: reload()
+    onLoaded: {
+      var mode = text().trim()
+      root.applyBackgroundMode(mode === "blur" || mode === "translucent" ? mode : "system")
+    }
+    onLoadFailed: root.applyBackgroundMode("system")
+  }
+
+  function applyBackgroundMode(mode) {
+    if (root.backgroundMode === mode) return
+    if (panel.active) panel.cancel()
+    root.backgroundMode = mode
+  }
+
   function applyShortcutModifiers(apps, workspaces) {
     if (root.appModifier === apps && root.workspaceModifier === workspaces) return
     root.appModifier = apps
@@ -70,7 +91,13 @@ Item {
     if (!panel.showRequested) panel.inputReady = false
     if (submapControl.running) return
     submapControl.entering = panel.showRequested
-    submapControl.command = ["hyprctl", "eval", SwitcherKeys.submapCommand(panel.showRequested, root.appModifier, root.workspaceModifier)]
+    submapControl.generation = panel.releaseGeneration
+    var command = SwitcherKeys.submapCommand(panel.showRequested, root.appModifier, root.workspaceModifier)
+    // Read the current options as part of entering the submap, including changes made since a reload.
+    submapControl.readingBlur = panel.showRequested && root.backgroundMode === "system"
+    submapControl.command = submapControl.readingBlur
+      ? ["hyprctl", "repl", command + " " + SwitcherKeys.systemBlurCommand()]
+      : ["hyprctl", "eval", command]
     submapControl.running = true
   }
 
@@ -423,6 +450,18 @@ Item {
       return previewModeFile.loaded && previewModeFile.text().trim() === mode
         ? mode : "Could not save workspace preview mode."
     }
+    function backgroundMode(): string { return root.backgroundMode }
+    function setBackgroundMode(mode: string): string {
+      if (mode !== "system" && mode !== "blur" && mode !== "translucent")
+        return "Expected system, blur, or translucent."
+      backgroundModeFile.setText(mode + "\n")
+      backgroundModeFile.reload()
+      backgroundModeFile.waitForJob()
+      if (!backgroundModeFile.loaded || backgroundModeFile.text().trim() !== mode)
+        return "Could not save background mode."
+      root.applyBackgroundMode(mode)
+      return mode
+    }
     function shortcutModifiers(): string { return root.appModifier + " " + root.workspaceModifier }
     function setShortcutModifiers(apps: string, workspaces: string): string {
       var nextApps = SwitcherKeys.normalizeModifier(apps, "")
@@ -505,6 +544,7 @@ Item {
 
   SwitcherPanel {
     id: panel
+    backgroundMode: root.backgroundMode
     targetScreen: root.focusedScreen()
     windowApp: root.windowSessionApp
     iconSourceFor: function(app) { return root.iconSource(app) }
@@ -523,14 +563,22 @@ Item {
   HyprlandProcess {
     id: submapControl
     property bool entering: false
+    property bool readingBlur: false
+    property int generation: 0
+    stdout: StdioCollector { id: submapResult }
     onExited: function(exitCode, exitStatus) {
       if (exitCode !== 0 || exitStatus !== 0) {
         console.warn("Switcher: could not update Hyprland submap")
         if (panel.active) panel.cancel()
         return
       }
-      if (submapControl.entering !== panel.showRequested) root.syncSubmap()
-      else if (panel.showRequested) panel.inputReady = true
+      if (submapControl.entering !== panel.showRequested
+          || (panel.showRequested && submapControl.generation !== panel.releaseGeneration)) {
+        root.syncSubmap()
+      } else if (panel.showRequested) {
+        panel.systemBlurEnabled = submapControl.readingBlur && submapResult.text.trim() === "true"
+        panel.inputReady = true
+      }
     }
   }
 

@@ -184,13 +184,17 @@ function releaseCommand(codes, generation, trackAppScope, revision) {
     + "end"
 }
 
+function systemBlurCommand() {
+  return 'return hl.get_config("animations.enabled") == true and hl.get_config("decoration.blur.enabled") == true'
+}
+
 function layerSetupCommand() {
   return `
-    if not _G.harryxu_super_switcher_blur_hooks then
-      hl.layer_rule({ match = { namespace = "harryxu-super-switcher(-backdrop)?" },
+    if not _G.harryxu_super_switcher_explicit_blur_hooks then
+      hl.layer_rule({ match = { namespace = "harryxu-super-switcher(-(system|blur)-backdrop)?" },
         no_anim = true, animation = "none" })
 
-      local backdrop = "harryxu-super-switcher-backdrop"
+      local backdrop = "harryxu-super-switcher-blur-backdrop"
       local option = "decoration.blur.enabled"
       local mapped = {}
       local previousBlur
@@ -213,7 +217,7 @@ function layerSetupCommand() {
       local opened = hl.on("layer.opened", function(layer)
         if layer.namespace ~= backdrop then return end
         mapped[layer.address] = true
-        if not previousBlur and hl.get_config("animations.enabled") == true and hl.get_config(option) == false then
+        if not previousBlur and hl.get_config(option) == false then
           previousBlur = {}
           for key in pairs(glass) do previousBlur[key] = hl.get_config(key) end
           hl.config(glass)
@@ -228,7 +232,7 @@ function layerSetupCommand() {
           previousBlur = nil
         end
       end)
-      _G.harryxu_super_switcher_blur_hooks = { opened, closed }
+      _G.harryxu_super_switcher_explicit_blur_hooks = { opened, closed }
     end
   `
 }
@@ -238,5 +242,5 @@ if (typeof module !== "undefined") module.exports = {
   parseHeldKeys: parseHeldKeys, pendingCommand: pendingCommand, releaseCommand: releaseCommand,
   submapName: submapName, submapCommand: submapCommand,
   normalizeModifier: normalizeModifier, parseModifierConfig: parseModifierConfig,
-  layerSetupCommand: layerSetupCommand
+  layerSetupCommand: layerSetupCommand, systemBlurCommand: systemBlurCommand
 }

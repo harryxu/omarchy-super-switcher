@@ -56,7 +56,10 @@ PanelWindow {
   readonly property real rowHeight: root.appMode ? root.iconSize : root.slotWidth * 10 / 16 + 40
   readonly property real surfaceHeight: root.rowHeight + 2 * root.verticalPadding + root.windowHeaderHeight
   property int surfaceRadius: root.appMode ? 36 : 28
-  readonly property bool blurRequested: !Commons.Style.reduceMotion
+  property string backgroundMode: "system"
+  property bool systemBlurEnabled: false
+  readonly property bool blurRequested: root.backgroundMode === "blur"
+    || (root.backgroundMode === "system" && root.systemBlurEnabled)
   property real backgroundTransparency: root.blurRequested ? 30 : (root.appMode ? 7 : 1)
   readonly property real backgroundOpacity: 1 - Math.max(0, Math.min(100, root.backgroundTransparency)) / 100
   readonly property bool blurEnabled: root.blurRequested && root.backgroundOpacity > 0 && root.backgroundOpacity < 1
@@ -344,7 +347,7 @@ PanelWindow {
     id: backdropLoader
     // Prepare the click-through backdrop while Hyprland sets up the keyboard submap.
     // Recreate the attached opacity object along with its Wayland surface.
-    active: root.panelRequested && root.blurEnabled
+    active: root.panelRequested && root.blurEnabled && (root.backgroundMode === "blur" || root.inputReady)
 
     sourceComponent: PanelWindow {
       id: backdrop
@@ -358,7 +361,8 @@ PanelWindow {
       exclusionMode: ExclusionMode.Ignore
       color: "transparent"
       WlrLayershell.layer: WlrLayer.Overlay
-      WlrLayershell.namespace: "harryxu-super-switcher-backdrop"
+      WlrLayershell.namespace: root.backgroundMode === "blur"
+        ? "harryxu-super-switcher-blur-backdrop" : "harryxu-super-switcher-system-backdrop"
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
       mask: Region {}
       visible: true
