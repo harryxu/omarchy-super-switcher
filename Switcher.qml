@@ -172,7 +172,6 @@ Item {
   function restoreRuntimeConfig() {
     // Theme changes reload Hyprland without recreating this plugin. The
     // compositor discards runtime bindings and layer rules during that reload.
-    if (!layerRule.running) layerRule.running = true
     registerBindings.request()
     bindRetry.attempts = 0
     bindRetry.restart()
@@ -641,14 +640,10 @@ Item {
   }
 
   HyprlandProcess {
-    id: layerRule
-    command: ["hyprctl", "eval", "hl.layer_rule({ match = { namespace = \"harryxu-super-switcher(-backdrop)?\" }, no_anim = true, animation = \"none\" })"]
-  }
-
-  HyprlandProcess {
     id: registerBindings
     property bool pending: false
-    command: ["hyprctl", "eval", SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier)]
+    command: ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
+      + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier)]
     function request() {
       if (running) pending = true
       else running = true

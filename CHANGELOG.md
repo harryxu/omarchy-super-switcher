@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.6.1
+
+### Fixed
+
+- Apply switcher blur with any menu bar background when Omarchy animations are
+  enabled.
+
 ## v0.6.0
 
 ### Added

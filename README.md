@@ -60,9 +60,12 @@ If `Q` brings up a save dialog, the switcher closes and focuses it.
 
 ### Background blur
 
-The switcher uses a frosted background when Omarchy animations are on and its
-original translucent background when they are off. The blur also requires
-Hyprland's compositor blur to be enabled.
+The switcher uses a frosted background when Omarchy animations are on and a
+translucent background when they are off. If compositor blur is already on,
+the switcher uses its current settings. Otherwise, the switcher applies
+Omarchy's Glassy blur settings while its backdrop is open and restores the
+previous values when it closes. Other transparent surfaces can also blur
+during that time because Hyprland's blur settings are global.
 
 ### Workspace preview settings
 

@@ -10,6 +10,51 @@ const keys = context.module.exports
 const plain = value => JSON.parse(JSON.stringify(value))
 const holdThresholdMs = 60
 
+test("the switcher borrows compositor blur only while needed", () => {
+  const setup = keys.layerSetupCommand()
+  execFileSync("lua", ["-"], { input: `
+    local events, rules, changes = {}, 0, 0
+    local option = "decoration.blur.enabled"
+    local size = "decoration.blur.size"
+    local config = { ["animations.enabled"] = true, [option] = false, [size] = 10 }
+    hl = {
+      layer_rule = function() rules = rules + 1 end,
+      on = function(event, handler) assert(not events[event]); events[event] = handler end,
+      get_config = function(key) return config[key] end,
+      config = function(values)
+        changes = changes + 1
+        for key, value in pairs(values) do config[key] = value end
+      end,
+    }
+    ${setup}
+    ${setup}
+    assert(rules == 1 and changes == 0)
+    local open, close = events["layer.opened"], events["layer.closed"]
+    local bar = { namespace = "omarchy-bar", address = "0x1" }
+    local first = { namespace = "harryxu-super-switcher-backdrop", address = "0x2" }
+    local second = { namespace = first.namespace, address = "0x3" }
+    open(bar)
+    assert(not config[option])
+    open(first)
+    open(second)
+    close(first)
+    close(bar)
+    assert(config[option] and changes == 1 and config[size] == 4)
+    close(second)
+    assert(not config[option] and changes == 2 and config[size] == 10)
+
+    config[option] = true
+    open(first)
+    close(first)
+    assert(config[option] and changes == 2)
+
+    config[option], config["animations.enabled"] = false, false
+    open(first)
+    close(first)
+    assert(not config[option] and changes == 2)
+  ` })
+})
+
 function lua(command, down = [], invokeBinding) {
   const prelude = `
 local down = {${down.map(code => `[${JSON.stringify(code)}] = true`).join(",")}}

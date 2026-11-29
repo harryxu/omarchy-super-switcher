@@ -184,9 +184,59 @@ function releaseCommand(codes, generation, trackAppScope, revision) {
     + "end"
 }
 
+function layerSetupCommand() {
+  return `
+    if not _G.harryxu_super_switcher_blur_hooks then
+      hl.layer_rule({ match = { namespace = "harryxu-super-switcher(-backdrop)?" },
+        no_anim = true, animation = "none" })
+
+      local backdrop = "harryxu-super-switcher-backdrop"
+      local option = "decoration.blur.enabled"
+      local mapped = {}
+      local previousBlur
+      -- Match Omarchy's Glassy preset for the switcher when blur is off.
+      local glass = {
+        [option] = true,
+        ["decoration.blur.size"] = 4,
+        ["decoration.blur.passes"] = 2,
+        ["decoration.blur.new_optimizations"] = true,
+        ["decoration.blur.xray"] = false,
+        ["decoration.blur.contrast"] = 1.0,
+        ["decoration.blur.brightness"] = 0.75,
+        ["decoration.blur.noise"] = 0.01,
+        ["decoration.blur.vibrancy"] = 0.35,
+        ["decoration.blur.vibrancy_darkness"] = 0.35,
+      }
+
+      -- Hyprland requires this global gate even for a client blur region.
+      -- Keep the override tied to the backdrop's lifetime, including client exit.
+      local opened = hl.on("layer.opened", function(layer)
+        if layer.namespace ~= backdrop then return end
+        mapped[layer.address] = true
+        if not previousBlur and hl.get_config("animations.enabled") == true and hl.get_config(option) == false then
+          previousBlur = {}
+          for key in pairs(glass) do previousBlur[key] = hl.get_config(key) end
+          hl.config(glass)
+        end
+      end)
+
+      local closed = hl.on("layer.closed", function(layer)
+        if layer.namespace ~= backdrop then return end
+        mapped[layer.address] = nil
+        if previousBlur and not next(mapped) then
+          hl.config(previousBlur)
+          previousBlur = nil
+        end
+      end)
+      _G.harryxu_super_switcher_blur_hooks = { opened, closed }
+    end
+  `
+}
+
 if (typeof module !== "undefined") module.exports = {
   cycleCommand: cycleCommand, bindingCommand: bindingCommand, shortcutHeldCommand: shortcutHeldCommand,
   parseHeldKeys: parseHeldKeys, pendingCommand: pendingCommand, releaseCommand: releaseCommand,
   submapName: submapName, submapCommand: submapCommand,
-  normalizeModifier: normalizeModifier, parseModifierConfig: parseModifierConfig
+  normalizeModifier: normalizeModifier, parseModifierConfig: parseModifierConfig,
+  layerSetupCommand: layerSetupCommand
 }
