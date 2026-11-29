@@ -9,7 +9,6 @@ Item {
 
   property var workspace: null
   property var iconSourceFor: function(window) { return "" }
-  property bool selected: false
   property bool live: false
   property real cornerRadius: 12
   property bool ready: false
@@ -36,13 +35,10 @@ Item {
     height: root.geometry.height * root.previewScale
     color: Commons.Color.background
     radius: root.cornerRadius
-    border.width: root.selected ? 3 : 1
-    border.color: root.selected
-      ? Qt.tint(Commons.Color.accent, Commons.Util.alpha(Commons.Color.foreground, 0.18))
-      : Qt.tint(Commons.Color.background, Commons.Util.alpha(Commons.Color.foreground, 0.32))
+    border.width: 1
+    border.color: Qt.tint(Commons.Color.background, Commons.Util.alpha(Commons.Color.foreground, 0.32))
     border.pixelAligned: true
-    // Keep the layout fixed as the focus border changes thickness. Content
-    // clips to the rounded frame, including windows touching an output edge.
+    // Clip windows touching an output edge to the rounded frame.
     contentInsideBorder: false
 
     Repeater {

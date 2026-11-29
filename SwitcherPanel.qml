@@ -508,9 +508,8 @@ PanelWindow {
           width: root.slotWidth
           height: root.rowHeight
           radius: root.appMode ? root.selectionRadius : 16
-          color: Commons.Util.alpha(Commons.Color.accent, root.appMode ? 0.28 : 0.08)
-          border.color: Commons.Util.alpha(Commons.Color.accent, 0.40)
-          border.width: root.appMode ? 2 : 0
+          color: Commons.Util.alpha(switcherSurface.lightBackground ? "#000000" : Commons.Color.accent,
+            root.appMode ? 0.36 : 0.16)
           visible: entryTile.selected
         }
 
@@ -542,7 +541,6 @@ PanelWindow {
           WorkspacePreview {
             workspace: entryTile.modelData ? entryTile.modelData.workspace || null : null
             iconSourceFor: root.windowIconSourceFor
-            selected: entryTile.selected
             live: root.workspaceLivePreview
           }
         }
@@ -551,7 +549,6 @@ PanelWindow {
           id: windowPreview
           WindowPreview {
             window: entryTile.window
-            selected: entryTile.selected
           }
         }
 
