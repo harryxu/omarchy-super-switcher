@@ -410,20 +410,21 @@ PanelWindow {
     readonly property bool roundedGlass: radius > 0 && blurOpacity > 0
     readonly property color themeBackground: Commons.Color.background
     readonly property bool lightBackground: 0.2126 * themeBackground.r + 0.7152 * themeBackground.g + 0.0722 * themeBackground.b >= 0.5
+    readonly property color baseColor: lightBackground ? "#ffffff" : "#000000"
 
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.verticalCenter: parent.verticalCenter
     width: root.surfaceWidth
     height: root.surfaceHeight
     radius: root.surfaceRadius
-    color: Commons.Util.alpha(lightBackground ? "#ffffff" : themeBackground, root.tintOpacity)
+    color: Commons.Util.alpha(baseColor, root.tintOpacity)
     border.color: {
-      if (roundedGlass && lightBackground) {
-        // Cover the integer blur boundary with the antialiased outline.
-        var gray = 0.62 + 0.8 * root.tintOpacity
-        return Qt.rgba(gray, gray, gray, blurOpacity)
+      if (roundedGlass) {
+        // Mix the base color with neutral gray and cover the hard blur boundary.
+        var opacity = root.backgroundOpacity
+        var gray = baseColor.r * opacity + 0.73 * (1 - opacity)
+        return Qt.rgba(gray, gray, gray, 1)
       }
-      if (roundedGlass) return Commons.Util.alpha(Qt.darker(themeBackground, 1.25), blurOpacity * 0.5)
       return Commons.Util.alpha(Commons.Color.foreground, 0.20 * Math.min(1, root.backgroundOpacity / 0.9))
     }
     border.width: roundedGlass ? 2 : 1
@@ -508,7 +509,7 @@ PanelWindow {
           width: root.slotWidth
           height: root.rowHeight
           radius: root.appMode ? root.selectionRadius : 16
-          color: Commons.Util.alpha(switcherSurface.lightBackground ? "#000000" : Commons.Color.accent,
+          color: Commons.Util.alpha(switcherSurface.lightBackground ? "#000000" : "#ffffff",
             root.appMode ? 0.36 : 0.16)
           visible: entryTile.selected
         }
