@@ -76,6 +76,13 @@ omarchy-shell harryxu.super-switcher setBackgroundMode translucent
 omarchy-shell harryxu.super-switcher setBackgroundMode system
 ```
 
+#### Known issue with frosted corners
+
+Frosted backgrounds can show stair-stepping around the panel's rounded corners,
+especially at fractional display scales. The switcher uses a thicker,
+antialiased outline to cover the edge of Hyprland's blur region and make the
+corners look smoother. Smoothing the blur boundary itself remains open.
+
 ### Workspace preview settings
 
 Previews show still images by default. Live previews update as you browse.
