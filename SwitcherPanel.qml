@@ -61,7 +61,7 @@ PanelWindow {
   property bool systemBlurEnabled: false
   readonly property bool blurRequested: root.backgroundMode === "blur"
     || (root.backgroundMode === "system" && root.systemBlurEnabled)
-  property real backgroundTransparency: root.blurRequested ? 30 : (root.appMode ? 7 : 1)
+  property real backgroundTransparency: root.blurRequested ? 50 : (root.appMode ? 27 : 21)
   readonly property real backgroundOpacity: 1 - Math.max(0, Math.min(100, root.backgroundTransparency)) / 100
   readonly property bool blurEnabled: root.blurRequested && root.backgroundOpacity > 0 && root.backgroundOpacity < 1
   readonly property real tintOpacity: root.blurRequested ? root.backgroundOpacity * root.backgroundOpacity : root.backgroundOpacity
@@ -416,13 +416,14 @@ PanelWindow {
     width: root.surfaceWidth
     height: root.surfaceHeight
     radius: root.surfaceRadius
-    color: Commons.Util.alpha(themeBackground, root.tintOpacity)
+    color: Commons.Util.alpha(lightBackground ? "#ffffff" : themeBackground, root.tintOpacity)
     border.color: {
-      if (roundedGlass) {
-        // The blur mask's integer edge shows through a lightly painted outline on light themes.
-        var shade = Qt.darker(themeBackground, lightBackground ? 1.55 : 1.25)
-        return Commons.Util.alpha(shade, blurOpacity * (lightBackground ? 0.9 : 0.5))
+      if (roundedGlass && lightBackground) {
+        // Cover the integer blur boundary with the antialiased outline.
+        var gray = 0.62 + 0.8 * root.tintOpacity
+        return Qt.rgba(gray, gray, gray, blurOpacity)
       }
+      if (roundedGlass) return Commons.Util.alpha(Qt.darker(themeBackground, 1.25), blurOpacity * 0.5)
       return Commons.Util.alpha(Commons.Color.foreground, 0.20 * Math.min(1, root.backgroundOpacity / 0.9))
     }
     border.width: roundedGlass ? 2 : 1
