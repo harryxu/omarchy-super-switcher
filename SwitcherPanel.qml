@@ -56,7 +56,7 @@ PanelWindow {
   property int sidePadding: 24
   readonly property real rowHeight: root.appMode ? root.iconSize : root.slotWidth * 10 / 16 + 40
   readonly property real surfaceHeight: root.rowHeight + 2 * root.verticalPadding + root.windowHeaderHeight
-  property int surfaceRadius: root.appMode ? 36 : 28
+  property int surfaceRadius: root.appMode ? 56 : 36
   property string backgroundMode: "system"
   property bool systemBlurEnabled: false
   readonly property bool blurRequested: root.backgroundMode === "blur"
