@@ -38,6 +38,29 @@ source files.
   `harryxu.super-switcher` distinct from the Hyprland submap
   `harryxu-super-switcher`. Restore runtime bindings after compositor reload.
 
+## Shared Hyprland blur
+
+DogeDock and Omarchy Super Switcher use `harryxu-panel-blur-backdrop` for
+explicit Blur. Both ship the same `PanelBlur.js` so either plugin can register
+the shared Hyprland callbacks once per Lua session. Match the namespace
+exactly and track mapped backdrops by `layer.address`. Borrow Hyprland's
+`decoration.blur.*` settings when blur is off and restore the saved values
+after the last explicit backdrop closes.
+
+Follow system reads the compositor state and uses per-plugin namespaces.
+
+| Plugin | Follow system |
+| --- | --- |
+| DogeDock | `dogedock-system-backdrop` |
+| Super Switcher | `harryxu-super-switcher-system-backdrop` |
+
+For a namespace or handoff change, update both copies of this section,
+`PanelBlur.js`, and the affected regression tests together. Verify both plugins
+together before release. With global blur initially off, reveal the auto-hidden
+Dock and open Super Switcher with `Super+Tab`. Check blur with each backdrop
+closed first, restoration of every saved value after both close, and read-only
+Follow system behavior.
+
 ## Development checks
 
 Run the checks that cover your change from the repository root:

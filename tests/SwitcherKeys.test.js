@@ -3,6 +3,7 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const vm = require("node:vm")
 const { execFileSync } = require("node:child_process")
+const panelBlur = require("../PanelBlur.js")
 
 const context = { module: { exports: {} } }
 vm.runInNewContext(fs.readFileSync("SwitcherKeys.js", "utf8").replace(/^\.pragma library\s*/, ""), context)
@@ -11,14 +12,25 @@ const plain = value => JSON.parse(JSON.stringify(value))
 const holdThresholdMs = 60
 
 test("only explicit blur borrows compositor settings, even with animations off", () => {
-  const setup = keys.layerSetupCommand()
+  const setup = panelBlur.setupCommand() + keys.layerSetupCommand()
   execFileSync("lua", ["-"], { input: `
     local events, rules, changes = {}, 0, 0
     local option = "decoration.blur.enabled"
     local size = "decoration.blur.size"
     local config = { ["animations.enabled"] = false, [option] = false, [size] = 10 }
     hl = {
-      layer_rule = function() rules = rules + 1 end,
+      layer_rule = function(rule)
+        if rule.match.namespace == "^harryxu-panel-blur-backdrop$" then
+          assert(rule.order > 0 and rule.no_anim)
+        else
+          assert(rule.match.namespace == "^harryxu-super-switcher(-system-backdrop)?$" and rule.no_anim)
+        end
+        rules = rules + 1
+      end,
+      get_layers = function(filter)
+        assert(filter.namespace == "harryxu-panel-blur-backdrop")
+        return {}
+      end,
       on = function(event, handler) assert(not events[event]); events[event] = handler end,
       get_config = function(key) return config[key] end,
       config = function(values)
@@ -28,11 +40,11 @@ test("only explicit blur borrows compositor settings, even with animations off",
     }
     ${setup}
     ${setup}
-    assert(rules == 1 and changes == 0)
+    assert(rules == 2 and changes == 0)
     local open, close = events["layer.opened"], events["layer.closed"]
     local bar = { namespace = "omarchy-bar", address = "0x1" }
     local system = { namespace = "harryxu-super-switcher-system-backdrop", address = "0x4" }
-    local first = { namespace = "harryxu-super-switcher-blur-backdrop", address = "0x2" }
+    local first = { namespace = "harryxu-panel-blur-backdrop", address = "0x2" }
     local second = { namespace = first.namespace, address = "0x3" }
     open(bar)
     open(system)

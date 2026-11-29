@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import "SwitcherModel.js" as SwitcherModel
 import "SwitcherKeys.js" as SwitcherKeys
+import "PanelBlur.js" as PanelBlur
 import "WorkspaceModel.js" as WorkspaceModel
 
 // For local development, symlink this checkout at ~/.config/omarchy/plugins/harryxu.super-switcher.
@@ -690,7 +691,7 @@ Item {
   HyprlandProcess {
     id: registerBindings
     property bool pending: false
-    command: ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
+    command: ["hyprctl", "eval", PanelBlur.setupCommand() + SwitcherKeys.layerSetupCommand()
       + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier)]
     function request() {
       if (running) pending = true

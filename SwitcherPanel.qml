@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "SwitcherKeys.js" as SwitcherKeys
+import "PanelBlur.js" as PanelBlur
 
 // All modes share the same input grab and physical-modifier release tracking.
 //
@@ -362,7 +363,7 @@ PanelWindow {
       color: "transparent"
       WlrLayershell.layer: WlrLayer.Overlay
       WlrLayershell.namespace: root.backgroundMode === "blur"
-        ? "harryxu-super-switcher-blur-backdrop" : "harryxu-super-switcher-system-backdrop"
+        ? PanelBlur.backdropNamespace : "harryxu-super-switcher-system-backdrop"
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
       mask: Region {}
       visible: true
