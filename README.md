@@ -79,9 +79,23 @@ omarchy-shell harryxu.super-switcher setBackgroundMode system
 #### Known issue with frosted corners
 
 Frosted backgrounds can show stair-stepping around the panel's rounded corners,
-especially at fractional display scales. The switcher uses a thicker,
+especially at fractional display scales. By default, the switcher uses a thicker,
 antialiased outline to cover the edge of Hyprland's blur region and make the
 corners look smoother. Smoothing the blur boundary itself remains open.
+
+### Panel outline width
+
+Set the outer outline width for all three switchers to an integer from `0` to
+`6` logical pixels. `0` hides the outline. The default is `2` for frosted panels
+with rounded corners and `1` otherwise.
+
+```bash
+omarchy-shell harryxu.super-switcher borderWidth
+omarchy-shell harryxu.super-switcher setBorderWidth 3
+```
+
+Remove `${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/super-switcher-border-width`
+to restore the default.
 
 ### Workspace preview settings
 

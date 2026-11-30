@@ -58,6 +58,7 @@ PanelWindow {
   readonly property real surfaceHeight: root.rowHeight + 2 * root.verticalPadding + root.windowHeaderHeight
   property int surfaceRadius: root.appMode ? 56 : 36
   property string backgroundMode: "system"
+  property int borderWidth: -1
   property bool systemBlurEnabled: false
   readonly property bool blurRequested: root.backgroundMode === "blur"
     || (root.backgroundMode === "system" && root.systemBlurEnabled)
@@ -427,7 +428,7 @@ PanelWindow {
       }
       return Commons.Util.alpha(Commons.Color.foreground, 0.20 * Math.min(1, root.backgroundOpacity / 0.9))
     }
-    border.width: roundedGlass ? 2 : 1
+    border.width: root.borderWidth >= 0 ? root.borderWidth : (roundedGlass ? 2 : 1)
     antialiasing: radius > 0
     opacity: root.surfaceRevealed ? (root.active ? 1 : 0.96) : 0
 

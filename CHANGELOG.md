@@ -5,6 +5,7 @@
 ### Added
 
 - Configure the switcher background with `setBackgroundMode system|blur|translucent`.
+- Set the switcher panel's outline width from 0 to 6 logical pixels with `setBorderWidth`.
 
 ### Changed
 

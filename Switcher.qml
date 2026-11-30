@@ -29,6 +29,7 @@ Item {
   property var pendingCycles: []
   property string workspacePreviewMode: "static"
   property string backgroundMode: "system"
+  property int borderWidth: -1
   property string appModifier: "super"
   property string workspaceModifier: "alt"
 
@@ -69,6 +70,22 @@ Item {
       root.applyBackgroundMode(mode === "blur" || mode === "translucent" ? mode : "system")
     }
     onLoadFailed: root.applyBackgroundMode("system")
+  }
+
+  FileView {
+    id: borderWidthFile
+    path: StandardPaths.writableLocation(StandardPaths.ConfigLocation) + "/omarchy/super-switcher-border-width"
+    watchChanges: true
+    printErrors: false
+    blockWrites: true
+    onFileChanged: reload()
+    onLoaded: root.borderWidth = root.parseBorderWidth(text())
+    onLoadFailed: root.borderWidth = -1
+  }
+
+  function parseBorderWidth(value: string): int {
+    var width = value.trim()
+    return /^[0-6]$/.test(width) ? Number(width) : -1
   }
 
   function applyBackgroundMode(mode) {
@@ -463,6 +480,19 @@ Item {
       root.applyBackgroundMode(mode)
       return mode
     }
+    function borderWidth(): string { return root.borderWidth < 0 ? "default" : String(root.borderWidth) }
+    function setBorderWidth(width: string): string {
+      var parsed = root.parseBorderWidth(width)
+      if (parsed < 0) return "Expected an integer from 0 to 6."
+      var value = String(parsed)
+      borderWidthFile.setText(value + "\n")
+      borderWidthFile.reload()
+      borderWidthFile.waitForJob()
+      if (!borderWidthFile.loaded || borderWidthFile.text().trim() !== value)
+        return "Could not save border width."
+      root.borderWidth = parsed
+      return value
+    }
     function shortcutModifiers(): string { return root.appModifier + " " + root.workspaceModifier }
     function setShortcutModifiers(apps: string, workspaces: string): string {
       var nextApps = SwitcherKeys.normalizeModifier(apps, "")
@@ -546,6 +576,7 @@ Item {
   SwitcherPanel {
     id: panel
     backgroundMode: root.backgroundMode
+    borderWidth: root.borderWidth
     targetScreen: root.focusedScreen()
     windowApp: root.windowSessionApp
     iconSourceFor: function(app) { return root.iconSource(app) }
