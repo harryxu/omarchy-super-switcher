@@ -25,6 +25,9 @@ Item {
     ? !!placeholder.item && placeholder.item.status === Image.Ready
     : original.status === Image.Ready && (!!root.bounds || root.fallbackVisible)
   readonly property var placement: root.width > 0 ? Geometry.placement(root.bounds, root.sampleSize, root.artworkSize * root.sampleSize / root.width) : null
+  readonly property size artworkExtent: root.placement
+    ? Qt.size(root.bounds.width * original.width / root.sampleSize, root.bounds.height * original.height / root.sampleSize)
+    : Qt.size(root.artworkSize, root.artworkSize)
 
   function measure() {
     if (!root.canMeasure || original.status !== Image.Ready || root.bounds || root.measuring) return
@@ -106,8 +109,7 @@ Item {
       property rect imageRect: Qt.rect(original.x + Math.floor((original.width - original.paintedWidth) / 2),
         original.y + Math.floor((original.height - original.paintedHeight) / 2),
         original.paintedWidth, original.paintedHeight)
-      property size artworkExtent: root.bounds ? Qt.size(root.bounds.width * original.width / root.sampleSize,
-        root.bounds.height * original.height / root.sampleSize) : Qt.size(0, 0)
+      property size artworkExtent: root.artworkExtent
       property real cornerRadius: Math.min(root.artworkRadius, artworkExtent.width / 2, artworkExtent.height / 2)
       fragmentShader: Qt.resolvedUrl("assets/rounded-icon.frag.qsb")
     }

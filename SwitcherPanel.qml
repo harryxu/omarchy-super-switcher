@@ -496,6 +496,7 @@ PanelWindow {
         required property var modelData
         required property int index
         readonly property bool selected: root.selectedIndex === entryTile.index
+        readonly property real artworkWidth: iconLoader.item ? iconLoader.item.artworkExtent.width : root.artworkSize
         readonly property var window: root.windowMode && entryTile.modelData ? entryTile.modelData.window : null
         readonly property bool contentReady: root.appMode ? !!iconLoader.item && iconLoader.item.artworkReady
           : !!previewLoader.item && previewLoader.item.ready
@@ -601,17 +602,30 @@ PanelWindow {
     Text {
       id: selectedAppLabel
       readonly property var app: root.selectedIndex >= 0 && root.selectedIndex < root.apps.length ? root.apps[root.selectedIndex] : null
-      readonly property real iconCenter: appRow.x + (appRow.currentItem ? appRow.currentItem.x + root.slotWidth / 2 - appRow.contentX : appRow.width / 2)
-      text: app ? String(app.name || app.id || "") : ""
+      readonly property Item firstTile: appRow.contentItem.children.find(tile => tile.index === 0) || null
+      readonly property Item lastTile: appRow.contentItem.children.find(tile => tile.index === appRow.count - 1) || null
+      readonly property real contentLeft: appRow.x - appRow.contentX
+      readonly property real iconCenter: appRow.currentItem
+        ? contentLeft + appRow.currentItem.x + appRow.currentItem.width / 2 : appRow.x + appRow.width / 2
+      readonly property real panelMargin: Math.min(root.labelMargin, switcherSurface.width / 2)
+      readonly property real leftLimit: firstTile
+        ? Math.max(panelMargin, contentLeft + firstTile.x + (firstTile.width - firstTile.artworkWidth) / 2)
+        : panelMargin
+      readonly property real rightLimit: lastTile
+        ? Math.min(switcherSurface.width - panelMargin, contentLeft + lastTile.x + (lastTile.width + lastTile.artworkWidth) / 2)
+        : switcherSurface.width - panelMargin
+      readonly property real centeredX: iconCenter - width / 2
+      text: nameMetrics.text
       textFormat: Text.PlainText
       visible: root.appMode && !!app && !!appRow.currentItem
-      // Keep the name centered under its icon, including while the row scrolls.
-      // At either edge, shorten long names rather than spilling out of the panel.
-      width: Math.max(0, Math.min(200, 2 * Math.min(iconCenter - root.labelMargin, switcherSurface.width - root.labelMargin - iconCenter)))
+      // Center the measured text and only shift it when it crosses an end of the row.
+      width: Math.max(0, Math.min(Math.ceil(nameMetrics.advanceWidth), 200, rightLimit - leftLimit))
       height: root.labelHeight
-      x: iconCenter - width / 2
+      x: Math.max(leftLimit, Math.min(centeredX, rightLimit - width))
       y: appRow.y + appRow.height + (root.verticalPadding - height) / 2
-      horizontalAlignment: Text.AlignHCenter
+      horizontalAlignment: appRow.count === 1 ? Text.AlignHCenter
+        : centeredX < leftLimit ? Text.AlignLeft
+        : centeredX + width > rightLimit ? Text.AlignRight : Text.AlignHCenter
       verticalAlignment: Text.AlignVCenter
       elide: Text.ElideRight
       maximumLineCount: 1
@@ -619,6 +633,12 @@ PanelWindow {
       font.family: Commons.Style.fontFamily
       font.pixelSize: root.labelFontSize
       font.weight: Font.Medium
+
+      TextMetrics {
+        id: nameMetrics
+        text: selectedAppLabel.app ? String(selectedAppLabel.app.name || selectedAppLabel.app.id || "") : ""
+        font: selectedAppLabel.font
+      }
     }
 
     Item {
