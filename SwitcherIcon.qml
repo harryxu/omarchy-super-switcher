@@ -8,6 +8,7 @@ Item {
 
   required property url source
   property real artworkSize: 84
+  property real artworkRadius: 0
   readonly property int sampleSize: 210
   readonly property url fallbackSource: Qt.resolvedUrl("assets/default-app.svg")
   property url displaySource: String(source) ? source : root.fallbackSource
@@ -17,7 +18,12 @@ Item {
   property int measurementRevision: 0
   property bool fallbackVisible: false
   readonly property bool canMeasure: root.visible && !!root.Window.window && root.Window.window.visible
-  readonly property bool artworkReady: original.status === Image.Ready && (!!root.bounds || root.fallbackVisible)
+  readonly property bool showPlaceholder: root.artworkRadius > 0 && root.fallbackVisible && !root.bounds
+  readonly property bool useRoundedArtwork: root.artworkRadius > 0 && !!root.bounds
+    && root.GraphicsInfo.api !== GraphicsInfo.Software && root.GraphicsInfo.api !== GraphicsInfo.Unknown
+  readonly property bool artworkReady: root.showPlaceholder
+    ? !!placeholder.item && placeholder.item.status === Image.Ready
+    : original.status === Image.Ready && (!!root.bounds || root.fallbackVisible)
   readonly property var placement: root.width > 0 ? Geometry.placement(root.bounds, root.sampleSize, root.artworkSize * root.sampleSize / root.width) : null
 
   function measure() {
@@ -60,7 +66,7 @@ Item {
     running: root.canMeasure && !root.artworkReady
     onTriggered: {
       // A slow image provider must not hold the whole row offscreen.
-      if (original.status !== Image.Ready) root.displaySource = root.fallbackSource
+      if (root.artworkRadius <= 0 && original.status !== Image.Ready) root.displaySource = root.fallbackSource
       root.fallbackVisible = true
     }
   }
@@ -68,7 +74,7 @@ Item {
   Item {
     anchors.fill: parent
     // Take the measurement from the image itself while its parent is transparent.
-    opacity: root.artworkReady ? 1 : 0
+    opacity: root.artworkReady && !root.showPlaceholder && !root.useRoundedArtwork ? 1 : 0
 
     Image {
       id: original
@@ -85,6 +91,39 @@ Item {
         else if (status === Image.Error && source !== root.fallbackSource)
           root.displaySource = root.fallbackSource
       }
+    }
+  }
+
+  Loader {
+    anchors.fill: parent
+    active: root.useRoundedArtwork
+    visible: root.artworkReady
+
+    sourceComponent: ShaderEffect {
+      // Sample the same texture as the Image directly at the window's resolution.
+      property Item source: original
+      property size itemSize: Qt.size(width, height)
+      property rect imageRect: Qt.rect(original.x + Math.floor((original.width - original.paintedWidth) / 2),
+        original.y + Math.floor((original.height - original.paintedHeight) / 2),
+        original.paintedWidth, original.paintedHeight)
+      property size artworkExtent: root.bounds ? Qt.size(root.bounds.width * original.width / root.sampleSize,
+        root.bounds.height * original.height / root.sampleSize) : Qt.size(0, 0)
+      property real cornerRadius: Math.min(root.artworkRadius, artworkExtent.width / 2, artworkExtent.height / 2)
+      fragmentShader: Qt.resolvedUrl("assets/rounded-icon.frag.qsb")
+    }
+  }
+
+  Loader {
+    id: placeholder
+    anchors.centerIn: parent
+    // The built-in icon has a 240px visible square in a 256px canvas.
+    width: root.artworkSize * 256 / 240
+    height: width
+    active: root.showPlaceholder
+
+    sourceComponent: Image {
+      source: root.fallbackSource
+      sourceSize: original.sourceSize
     }
   }
 

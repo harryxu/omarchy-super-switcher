@@ -50,13 +50,15 @@ TestCase {
     opacity: 0
     property var result: null
     property var bounds: null
+    property var pixels: null
     onImageLoaded: requestPaint()
     onPaint: {
       if (!result || !isImageLoaded(result.url)) return
       var ctx = getContext("2d")
       ctx.clearRect(0, 0, width, height)
       ctx.drawImage(result.url, 0, 0, width, height)
-      bounds = Geometry.alphaBounds(ctx.getImageData(0, 0, width, height).data, width, height)
+      pixels = ctx.getImageData(0, 0, width, height).data
+      bounds = Geometry.alphaBounds(pixels, width, height)
       unloadImage(result.url)
       result = null
     }
@@ -192,5 +194,78 @@ TestCase {
       fuzzyCompare((bounds.y + bounds.height / 2) * ratio, data.size / 2, 1)
       icon.destroy()
     }
+  }
+
+  function test_roundedArtwork_data() {
+    return [
+      { tag: "solid", file: "icon-solid.svg", height: 76 },
+      { tag: "asymmetric-padding", file: "icon-padded.svg", height: 76 * 100 / 140 }
+    ]
+  }
+
+  function test_roundedArtwork(data) {
+    var source = Qt.resolvedUrl("fixtures/" + data.file)
+    delete Geometry.measuredBounds[String(source)]
+    for (var pass = 0; pass < 2; pass++) {
+      var icon = createTemporaryObject(iconComponent, testCase, {
+        width: 96, height: 96, source: source, artworkSize: 76, artworkRadius: 8
+      })
+      verify(icon !== null)
+      tryVerify(function() { return icon.artworkReady && !!icon.bounds }, 3000)
+      var bounds = renderedBounds(icon)
+      fuzzyCompare(bounds.width * 96 / 210, 76, 2)
+      fuzzyCompare(bounds.height * 96 / 210, data.height, 2)
+      fuzzyCompare((bounds.x + bounds.width / 2) * 96 / 210, 48, 1)
+      fuzzyCompare((bounds.y + bounds.height / 2) * 96 / 210, 48, 1)
+      var topLeft = (bounds.y + 1) * capture.width + bounds.x + 1
+      var topCenter = (bounds.y + 1) * capture.width + bounds.x + Math.floor(bounds.width / 2)
+      if (icon.GraphicsInfo.api === GraphicsInfo.Software)
+        verify(capture.pixels[topLeft * 4 + 3] > 128)
+      else
+        compare(capture.pixels[topLeft * 4 + 3], 0)
+      verify(capture.pixels[topCenter * 4 + 3] > 128)
+      icon.destroy()
+    }
+  }
+
+  function test_roundingPreservesIconDetail() {
+    var lines = ""
+    for (var x = 0; x < 210; x += 12)
+      lines += '<rect x="' + x + '" width="6" height="210" fill="black"/>'
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="210">'
+      + '<rect width="210" height="210" fill="white"/>' + lines + '</svg>'
+    var icon = createTemporaryObject(iconComponent, testCase, {
+      width: 96, height: 96, source: "data:image/svg+xml," + encodeURIComponent(svg), artworkSize: 76
+    })
+    verify(icon !== null)
+    tryVerify(function() { return icon.artworkReady && !!icon.bounds }, 3000)
+    var nativeBounds = renderedBounds(icon)
+    var nativePixels = capture.pixels
+    icon.artworkRadius = 8
+    tryVerify(function() { return icon.artworkReady }, 3000)
+    var roundedBounds = renderedBounds(icon)
+    fuzzyCompare(roundedBounds.width, nativeBounds.width, 2)
+    fuzzyCompare(roundedBounds.height, nativeBounds.height, 2)
+
+    var totalDelta = 0
+    for (var sample = 32; sample < 178; sample++) {
+      var offset = (105 * capture.width + sample) * 4
+      totalDelta += Math.abs(nativePixels[offset] - capture.pixels[offset])
+    }
+    verify(totalDelta / 146 < 8, "Mean color error across the icon interior: " + totalDelta / 146)
+  }
+
+  function test_appIconKeepsFootprintIfMeasurementStalls() {
+    var source = Qt.resolvedUrl("fixtures/icon-padded.svg")
+    delete Geometry.measuredBounds[String(source)]
+    var icon = createTemporaryObject(iconComponent, testCase, {
+      width: 96, height: 96, source: source, artworkSize: 76, artworkRadius: 8, visible: false
+    })
+    verify(icon !== null)
+    icon.measuring = true
+    icon.visible = true
+    tryVerify(function() { return icon.artworkReady }, 3000)
+    var bounds = renderedBounds(icon)
+    fuzzyCompare(Math.max(bounds.width, bounds.height) * 96 / 210, 76, 2)
   }
 }

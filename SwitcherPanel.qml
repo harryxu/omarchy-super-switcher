@@ -50,7 +50,7 @@ PanelWindow {
 
   // Icons and previews use the same centered row, with wider slots for previews.
   readonly property int iconSize: root.slotWidth
-  property int artworkSize: 84
+  property int artworkSize: 76
   property int slotWidth: root.appMode ? 96 : Math.min(256, Math.max(1, root.screenWidth - 2 * (root.screenMargin + root.sidePadding)))
   property int slotSpacing: root.appMode ? 12 : 16
   property int sidePadding: 24
@@ -525,6 +525,7 @@ PanelWindow {
           sourceComponent: SwitcherIcon {
             source: root.iconSource(entryTile.modelData)
             artworkSize: root.artworkSize
+            artworkRadius: 8
           }
         }
 
