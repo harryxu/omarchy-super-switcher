@@ -5,7 +5,6 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import "SwitcherModel.js" as SwitcherModel
 import "SwitcherKeys.js" as SwitcherKeys
-import "PanelBlur.js" as PanelBlur
 import "WorkspaceModel.js" as WorkspaceModel
 
 // For local development, symlink this checkout at ~/.config/omarchy/plugins/harryxu.super-switcher.
@@ -112,9 +111,9 @@ Item {
     submapControl.generation = panel.releaseGeneration
     var command = SwitcherKeys.submapCommand(panel.showRequested, root.appModifier, root.workspaceModifier)
     // Read the current options as part of entering the submap, including changes made since a reload.
-    submapControl.readingBlur = panel.showRequested && root.backgroundMode === "system"
+    submapControl.readingBlur = panel.showRequested && root.backgroundMode !== "translucent"
     submapControl.command = submapControl.readingBlur
-      ? ["hyprctl", "repl", command + " " + SwitcherKeys.systemBlurCommand()]
+      ? ["hyprctl", "repl", command + " " + SwitcherKeys.blurStateCommand(root.backgroundMode === "system")]
       : ["hyprctl", "eval", command]
     submapControl.running = true
   }
@@ -575,7 +574,6 @@ Item {
 
   SwitcherPanel {
     id: panel
-    backgroundMode: root.backgroundMode
     borderWidth: root.borderWidth
     targetScreen: root.focusedScreen()
     windowApp: root.windowSessionApp
@@ -608,7 +606,7 @@ Item {
           || (panel.showRequested && submapControl.generation !== panel.releaseGeneration)) {
         root.syncSubmap()
       } else if (panel.showRequested) {
-        panel.systemBlurEnabled = submapControl.readingBlur && submapResult.text.trim() === "true"
+        panel.blurRequested = submapControl.readingBlur && submapResult.text.trim() === "true"
         panel.inputReady = true
       }
     }
@@ -722,7 +720,7 @@ Item {
   HyprlandProcess {
     id: registerBindings
     property bool pending: false
-    command: ["hyprctl", "eval", PanelBlur.setupCommand() + SwitcherKeys.layerSetupCommand()
+    command: ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
       + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier)]
     function request() {
       if (running) pending = true

@@ -3,7 +3,6 @@ const assert = require("node:assert/strict")
 const fs = require("node:fs")
 const vm = require("node:vm")
 const { execFileSync } = require("node:child_process")
-const panelBlur = require("../PanelBlur.js")
 
 const context = { module: { exports: {} } }
 vm.runInNewContext(fs.readFileSync("SwitcherKeys.js", "utf8").replace(/^\.pragma library\s*/, ""), context)
@@ -11,73 +10,40 @@ const keys = context.module.exports
 const plain = value => JSON.parse(JSON.stringify(value))
 const holdThresholdMs = 60
 
-test("only explicit blur borrows compositor settings, even with animations off", () => {
-  const setup = panelBlur.setupCommand() + keys.layerSetupCommand()
+test("switcher layer setup only installs local stacking and animation rules", () => {
+  const setup = keys.layerSetupCommand()
   execFileSync("lua", ["-"], { input: `
-    local events, rules, changes = {}, 0, 0
-    local option = "decoration.blur.enabled"
-    local size = "decoration.blur.size"
-    local config = { ["animations.enabled"] = false, [option] = false, [size] = 10 }
+    local rules = {}
     hl = {
-      layer_rule = function(rule)
-        if rule.match.namespace == "^harryxu-panel-blur-backdrop$" then
-          assert(rule.order > 0 and rule.no_anim)
-        else
-          assert(rule.match.namespace == "^harryxu-super-switcher(-system-backdrop)?$" and rule.no_anim)
-        end
-        rules = rules + 1
-      end,
-      get_layers = function(filter)
-        assert(filter.namespace == "harryxu-panel-blur-backdrop")
-        return {}
-      end,
-      on = function(event, handler) assert(not events[event]); events[event] = handler end,
-      get_config = function(key) return config[key] end,
-      config = function(values)
-        changes = changes + 1
-        for key, value in pairs(values) do config[key] = value end
-      end,
+      layer_rule = function(rule) table.insert(rules, rule) end,
     }
     ${setup}
     ${setup}
-    assert(rules == 2 and changes == 0)
-    local open, close = events["layer.opened"], events["layer.closed"]
-    local bar = { namespace = "omarchy-bar", address = "0x1" }
-    local system = { namespace = "harryxu-super-switcher-system-backdrop", address = "0x4" }
-    local first = { namespace = "harryxu-panel-blur-backdrop", address = "0x2" }
-    local second = { namespace = first.namespace, address = "0x3" }
-    open(bar)
-    open(system)
-    close(system)
-    assert(not config[option])
-    open(first)
-    open(second)
-    close(first)
-    close(bar)
-    assert(config[option] and changes == 1 and config[size] == 4)
-    close(second)
-    assert(not config[option] and changes == 2 and config[size] == 10)
-
-    config[option] = true
-    open(first)
-    close(first)
-    assert(config[option] and changes == 2)
-
+    assert(#rules == 2)
+    assert(rules[1].match.namespace == "^harryxu-super-switcher$")
+    assert(rules[2].match.namespace == "^harryxu-super-switcher-system-backdrop$")
+    assert(rules[2].order == 1)
+    for _, rule in ipairs(rules) do
+      assert(rule.no_anim == true and rule.animation == "none")
+    end
   ` })
 })
 
-test("system blur reads both compositor options without editing them", () => {
-  for (const animations of [true, false]) {
-    for (const blur of [true, false]) {
-      const result = execFileSync("lua", ["-"], { encoding: "utf8", input: `
-        local options = { ["animations.enabled"] = ${animations}, ["decoration.blur.enabled"] = ${blur} }
-        hl = { get_config = function(key) return options[key] end }
-        local function readBlur() ${keys.systemBlurCommand()} end
-        print(readBlur())
-      ` })
-      assert.equal(result.trim(), String(animations && blur))
-    }
-  }
+test("both blur modes respect the global blur setting and only system follows animations", () => {
+  execFileSync("lua", ["-"], { input: `
+    local options = {}
+    hl = { get_config = function(key) return options[key] end }
+    local function systemBlur() ${keys.blurStateCommand(true)} end
+    local function explicitBlur() ${keys.blurStateCommand(false)} end
+    for _, animations in ipairs({ false, true }) do
+      for _, blur in ipairs({ false, true }) do
+        options["animations.enabled"] = animations
+        options["decoration.blur.enabled"] = blur
+        assert(systemBlur() == (animations and blur))
+        assert(explicitBlur() == blur)
+      end
+    end
+  ` })
 })
 
 function lua(command, down = [], invokeBinding) {

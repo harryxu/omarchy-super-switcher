@@ -1,6 +1,7 @@
 .pragma library
 
 var submapName = "harryxu-super-switcher"
+var backdropNamespace = "harryxu-super-switcher-system-backdrop"
 // A quick release commits the selection. Holding through this delay opens the panel.
 var holdThresholdMs = 60
 
@@ -184,15 +185,19 @@ function releaseCommand(codes, generation, trackAppScope, revision) {
     + "end"
 }
 
-function systemBlurCommand() {
-  return 'return hl.get_config("animations.enabled") == true and hl.get_config("decoration.blur.enabled") == true'
+function blurStateCommand(followAnimations) {
+  return 'return hl.get_config("decoration.blur.enabled") == true'
+    + (followAnimations ? ' and hl.get_config("animations.enabled") == true' : '')
 }
 
 function layerSetupCommand() {
   return `
     if not _G.harryxu_super_switcher_layer_rules then
-      hl.layer_rule({ match = { namespace = "^harryxu-super-switcher(-system-backdrop)?$" },
+      hl.layer_rule({ match = { namespace = "^harryxu-super-switcher$" },
         no_anim = true, animation = "none" })
+      -- Hyprland draws higher orders first, below the interactive panel.
+      hl.layer_rule({ match = { namespace = "^${backdropNamespace}$" },
+        order = 1, no_anim = true, animation = "none" })
       _G.harryxu_super_switcher_layer_rules = true
     end
   `
@@ -203,5 +208,5 @@ if (typeof module !== "undefined") module.exports = {
   parseHeldKeys: parseHeldKeys, pendingCommand: pendingCommand, releaseCommand: releaseCommand,
   submapName: submapName, submapCommand: submapCommand,
   normalizeModifier: normalizeModifier, parseModifierConfig: parseModifierConfig,
-  layerSetupCommand: layerSetupCommand, systemBlurCommand: systemBlurCommand
+  layerSetupCommand: layerSetupCommand, blurStateCommand: blurStateCommand
 }

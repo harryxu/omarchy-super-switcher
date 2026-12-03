@@ -6,7 +6,6 @@ import Quickshell.Wayland
 import qs.Commons as Commons
 import qs.Ui as Ui
 import "SwitcherKeys.js" as SwitcherKeys
-import "PanelBlur.js" as PanelBlur
 
 // All modes share the same input grab and physical-modifier release tracking.
 //
@@ -57,11 +56,8 @@ PanelWindow {
   readonly property real rowHeight: root.appMode ? root.iconSize : root.slotWidth * 10 / 16 + 40
   readonly property real surfaceHeight: root.rowHeight + 2 * root.verticalPadding + root.windowHeaderHeight
   property int surfaceRadius: root.appMode ? 56 : 36
-  property string backgroundMode: "system"
   property int borderWidth: -1
-  property bool systemBlurEnabled: false
-  readonly property bool blurRequested: root.backgroundMode === "blur"
-    || (root.backgroundMode === "system" && root.systemBlurEnabled)
+  property bool blurRequested: false
   property real backgroundTransparency: root.blurRequested ? 50 : (root.appMode ? 27 : 21)
   readonly property real backgroundOpacity: 1 - Math.max(0, Math.min(100, root.backgroundTransparency)) / 100
   readonly property bool blurEnabled: root.blurRequested && root.backgroundOpacity > 0 && root.backgroundOpacity < 1
@@ -347,9 +343,8 @@ PanelWindow {
 
   Loader {
     id: backdropLoader
-    // Prepare the click-through backdrop while Hyprland sets up the keyboard submap.
     // Recreate the attached opacity object along with its Wayland surface.
-    active: root.panelRequested && root.blurEnabled && (root.backgroundMode === "blur" || root.inputReady)
+    active: root.panelRequested && root.inputReady && root.blurEnabled
 
     sourceComponent: PanelWindow {
       id: backdrop
@@ -363,8 +358,7 @@ PanelWindow {
       exclusionMode: ExclusionMode.Ignore
       color: "transparent"
       WlrLayershell.layer: WlrLayer.Overlay
-      WlrLayershell.namespace: root.backgroundMode === "blur"
-        ? PanelBlur.backdropNamespace : "harryxu-super-switcher-system-backdrop"
+      WlrLayershell.namespace: SwitcherKeys.backdropNamespace
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
       mask: Region {}
       visible: true

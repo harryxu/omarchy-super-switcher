@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.7.1
+
+### Changed
+
+- Round app icon artwork in the switcher.
+
+### Fixed
+
+- Keep selected app names within the icon row, centered under their icons
+  where space allows.
+- Keep Hyprland's global blur settings read-only. Explicit Blur uses a frosted
+  background when Hyprland blur is enabled and falls back to a translucent
+  background when it is disabled. Reload Hyprland after upgrading to clear
+  the previous switcher's callbacks.
+
 ## v0.7.0
 
 ### Added
