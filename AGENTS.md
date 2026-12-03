@@ -89,31 +89,37 @@ Verify the plugin and its bindings in the running session.
 
 ## Releasing a version
 
-1. Review the commits and diff from the last release tag through the intended
-   release commit. In `CHANGELOG.md`, add any user-facing changes from that
-   range that are missing from `Unreleased`, then move those notes under the
-   new `vX.Y.Z` heading. Set `manifest.json` to the matching `X.Y.Z` version.
+1. Prepare the release on `dev`. Review the commits and diff from the last
+   release tag through the intended release. In `CHANGELOG.md`, add any
+   user-facing changes missing from `Unreleased`, then move the notes under
+   the new `vX.Y.Z` heading. Set `manifest.json` to the matching `X.Y.Z` version.
 2. Run the relevant development checks above, including `omarchy plugin validate .`.
    Confirm the root manifest, README installation and removal instructions, and
    license are present. Check the preview if it changed. This plugin uses Omarchy's
    standard `omarchy plugin add` installation and enablement path.
-3. Commit the release files, push the commit to the public default branch, and
-   push a `vX.Y.Z` tag for that commit. Publish a stable GitHub Release in
-   `harryxu/omarchy-super-switcher` using that version's changelog entry as the
-   release notes. Verify that the published tag and remote default branch HEAD
-   point to the same commit. [GitHub Releases](https://github.com/harryxu/omarchy-super-switcher/releases)
-4. For a new version of the listed plugin, submit a marketplace Issue titled
+3. Commit the release files on `dev` and push `dev`. Bring `master` up to date
+   with the remote, merge the pushed `dev` into `master`, and push `master`.
+   Keep remote `master` at the release commit during Marketplace review and
+   continue development on `dev`. Advance `master` during review only to publish
+   a replacement release for the pending request.
+4. Tag the commit at remote `master` HEAD as `vX.Y.Z` and push the tag.
+   Publish a stable GitHub Release in `harryxu/omarchy-super-switcher` using that
+   version's changelog entry as the release notes. Verify that the published
+   tag and remote `master` HEAD point to the same commit.
+   [GitHub Releases](https://github.com/harryxu/omarchy-super-switcher/releases)
+5. For a new version of the listed plugin, submit a marketplace Issue titled
    `[Verify]: Omarchy Super Switcher vX.Y.Z`. Choose **Verify and publish a newer
    upstream commit**, enter plugin ID `harryxu.super-switcher`, repository URL
    `https://github.com/harryxu/omarchy-super-switcher`, and the full 40-character
-   SHA of the remote default branch HEAD. Check **Verification acknowledgment**.
-   Use **Standard installation acknowledgment** when requesting removal of an
-   explicit manual installation override. [Marketplace update form](https://github.com/omacom/omarchy-plugin-marketplace/issues/new?template=verify-plugin.yml). 
-  Make sure to check both Verification acknowledgment and Standard installation acknowledgment in the issue.
-5. Verify that the marketplace bot reports Quattro compatibility and the
+   SHA of remote `master` HEAD. Check **Verification acknowledgment** and
+   **Standard installation acknowledgment**.
+   [Marketplace update form](https://github.com/omacom/omarchy-plugin-marketplace/issues/new?template=verify-plugin.yml)
+6. Verify that the marketplace bot reports Quattro compatibility and the
    automated security baseline for the submitted SHA. After maintainer approval
    and deployment, verify the version, snapshot commit, and **Standard Installation**
    on the public listing. [Marketplace update rules](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/VERIFICATION.md#promoting-a-plugin-update) · [Plugin listing](https://plugins.omarchy.org/plugin.html?id=harryxu.super-switcher)
+7. Once the release is complete and the Marketplace listing is verified, run
+   `git switch dev` in the local checkout.
 
 ### Handling marketplace update feedback
 
@@ -121,12 +127,13 @@ Verify the plugin and its bindings in the running session.
    reviewed commit. Reproduce the reported failure and verify the fix against
    normal switcher behavior. For Hyprland IPC changes, test stalled helpers,
    repeated requests, timeout recovery, and stale replies in an isolated session.
-2. Prepare and publish a new patch release using steps 1–3 above.
+2. Prepare and publish a new patch release using steps 1–4 above.
 3. Edit the existing Issue for that pending update. Set its title to the patch
    version and replace the target with the full SHA of the new remote default
-   branch HEAD. Preserve the update action, plugin ID, repository URL, and
-   verification acknowledgment. Confirm the bot refreshed both reports for the
-   new SHA, then verify the listing after the maintainer approves and deploys it.
+   branch HEAD. Preserve the update action, plugin ID, repository URL, and both
+   acknowledgments. Confirm the bot refreshed both reports for the new SHA,
+   then verify the listing after the maintainer approves and deploys it.
+4. Return the local checkout to `dev` as in step 7 of the release procedure.
 
 ## Agent skills
 
