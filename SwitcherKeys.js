@@ -69,14 +69,63 @@ function parseModifierConfig(text) {
   return { apps: "super", workspaces: "alt" }
 }
 
+function physicalKeycode(key) {
+  var match = /(?:^|\+)\s*code:(\d+)\s*$/i.exec(String(key || ""))
+  var code = match ? Number(match[1]) : 0
+  return Number.isSafeInteger(code) && code > 0 ? code : 0
+}
+
+function parseBindingSnapshot(response) {
+  var separator = response.indexOf("\n\n\n")
+  var bindings
+  try { bindings = JSON.parse(separator < 0 ? response : response.slice(0, separator)) } catch (error) { return null }
+  if (!Array.isArray(bindings)) return null
+  if (separator < 0) return bindings
+
+  // On Hyprland 0.56, Lua code: binds can report an empty JSON key and a zero
+  // keycode. The text listing exposes displayKey for those same entries.
+  var text = response.slice(separator + 3)
+  var rows = /^bind[a-z]*\n\tmodmask: (\d+)\n\tsubmap: ([^\n]*)\n\tkey: ([^\n]*)\n\tkeycode: (\d+)\n\tcatchall: (true|false)\n\tdescription: /gm
+  var entries = []
+  var row
+  while ((row = rows.exec(text)) !== null) entries.push(row)
+  if (entries.length !== bindings.length || !bindings.every(function(binding, index) {
+    var entry = entries[index]
+    return binding && binding.modmask === Number(entry[1]) && binding.submap === entry[2]
+      && (!binding.key || binding.key === entry[3]) && binding.keycode === Number(entry[4])
+      && String(binding.catch_all) === entry[5]
+  })) return bindings
+
+  return bindings.map(function(binding, index) {
+    if (!binding.key && !binding.keycode) binding.keycode = physicalKeycode(entries[index][3])
+    return binding
+  })
+}
+
+function bindingInSubmap(binding, submap) {
+  return binding && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
+}
+
 function bindingOwners(bindings, modmask, key, submap) {
   return bindings.filter(function(binding) {
-    return binding && binding.modmask === modmask && String(binding.key).toLowerCase() === key
-      && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
+    return bindingInSubmap(binding, submap) && binding.modmask === modmask && String(binding.key).toLowerCase() === key
   }).map(function(binding) {
     // Only callback IDs from this compositor can match a retained handle.
     var arg = String(binding.arg)
     return JSON.stringify(binding.dispatcher === "__lua" && /^[0-9]+$/.test(arg) ? arg : "foreign")
+  }).join(", ")
+}
+
+function keycodeOccupants(bindings, submap) {
+  return [8, 9, 64, 65].map(function(mask) {
+    var codes = new Set()
+    bindings.forEach(function(binding) {
+      if (!bindingInSubmap(binding, submap) || binding.modmask !== mask || binding.mouse || binding.catch_all) return
+      var code = Number.isSafeInteger(binding.keycode) && binding.keycode > 0 ? binding.keycode : physicalKeycode(binding.key)
+      // An opaque physical bind must also take precedence if the report lost its code.
+      if (code || !binding.key) codes.add(code)
+    })
+    return "[" + mask + "] = { " + Array.from(codes, function(code) { return "[" + code + "] = true" }).join(", ") + " }"
   }).join(", ")
 }
 
@@ -103,7 +152,7 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings) {
     var globalOwners = globalBindings ? bindingOwners(globalBindings, shortcut[4], shortcut[5], "") : ""
     var submapOwners = globalBindings ? bindingOwners(globalBindings, shortcut[4], shortcut[5], submapName) : ""
     return `{
-      key = "${shortcut[0]}", description = "${shortcut[1]}",
+      key = "${shortcut[0]}", description = "${shortcut[1]}", modmask = ${shortcut[4]},
       global_occupants = { ${globalOwners} }, submap_occupants = { ${submapOwners} },
       action = function() ${cycleCommand(shortcut[2], shortcut[3], true)} end
     }`
@@ -116,8 +165,16 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings) {
     local switcher_binds = _G.harryxu_super_switcher_bindings
       or { global = {}, submap = {}, submap_occupants = {} }
     _G.harryxu_super_switcher_bindings = switcher_binds
+    if not switcher_binds.keycodes then
+      -- An in-place upgrade can still have callbacks from the previous version.
+      for _, installed in ipairs({ switcher_binds.global, switcher_binds.submap }) do
+        for _, binding in pairs(installed) do binding:set_enabled(false) end
+      end
+      switcher_binds.keycodes = {}
+    end
     local shortcuts = { ${binds} }
-    local function configure(installed, occupants)
+    local function configure(scope, occupants)
+      local installed = switcher_binds[scope]
       local owned = {}
       for _, binding in pairs(installed) do
         if binding.arg then owned[binding.arg] = true end
@@ -131,10 +188,19 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings) {
       local active = {}
       for _, spec in ipairs(shortcuts) do
         if available(spec.key) then
-          local id = spec.key .. " / " .. spec.description
+          local id = spec.key .. " / " .. spec.description .. " / keycode"
           local binding = installed[id]
           if not binding or binding:is_enabled() == nil then
-            binding = hl.bind(spec.key, spec.action, { description = spec.description })
+            binding = hl.bind(spec.key, function()
+              local keycodes = switcher_binds.keycodes[scope]
+              local key = shortcut.last_key
+              local occupied = keycodes and keycodes[spec.modmask]
+              if not key or not keycodes or (occupied and (occupied[0] or occupied[key])) then
+                return { ok = false }
+              end
+              spec.action()
+              return { ok = true }
+            end, { auto_consuming = true, description = spec.description })
             installed[id] = binding
           else
             binding:set_enabled(true)
@@ -147,15 +213,17 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings) {
       end
     end
     ${globalBindings ? `
+      switcher_binds.keycodes.global = { ${keycodeOccupants(globalBindings, "")} }
+      switcher_binds.keycodes.submap = { ${keycodeOccupants(globalBindings, submapName)} }
       local global_occupants = {}
       for _, spec in ipairs(shortcuts) do
         global_occupants[spec.key] = spec.global_occupants
         switcher_binds.submap_occupants[spec.key] = spec.submap_occupants
       end
-      configure(switcher_binds.global, global_occupants)
+      configure("global", global_occupants)
     ` : ""}
     hl.define_submap("${submapName}", function()
-      configure(switcher_binds.submap, switcher_binds.submap_occupants)
+      configure("submap", switcher_binds.submap_occupants)
       if not switcher_binds.escape or switcher_binds.escape:is_enabled() == nil then
         switcher_binds.escape = hl.bind("Escape", function()
           hl.dispatch(hl.dsp.submap("reset"))
@@ -255,6 +323,7 @@ function layerSetupCommand() {
 if (typeof module !== "undefined") module.exports = {
   cycleCommand: cycleCommand, bindingCommand: bindingCommand, shortcutHeldCommand: shortcutHeldCommand,
   parseHeldKeys: parseHeldKeys, pendingCommand: pendingCommand, releaseCommand: releaseCommand,
+  parseBindingSnapshot: parseBindingSnapshot,
   submapName: submapName, submapCommand: submapCommand,
   normalizeModifier: normalizeModifier, parseModifierConfig: parseModifierConfig,
   layerSetupCommand: layerSetupCommand, blurStateCommand: blurStateCommand

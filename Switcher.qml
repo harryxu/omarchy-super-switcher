@@ -740,16 +740,15 @@ Item {
 
   HyprlandProcess {
     id: listBindings
-    command: ["hyprctl", "-j", "binds"]
+    command: ["hyprctl", "--batch", "j/binds;/binds"]
     stdout: StdioCollector { id: bindingList }
     onExited: function(exitCode, exitStatus) {
       if (registerBindings.pending || exitCode !== 0 || exitStatus !== 0) {
         registerBindings.runPending()
         return
       }
-      var bindings
-      try { bindings = JSON.parse(bindingList.text) } catch (error) { return }
-      if (!Array.isArray(bindings)) return
+      var bindings = SwitcherKeys.parseBindingSnapshot(bindingList.text)
+      if (!bindings) return
       registerBindings.command = ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
         + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings)]
       registerBindings.running = true

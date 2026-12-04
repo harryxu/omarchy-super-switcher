@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.5
+
+### Fixed
+
+- Give shortcuts bound by physical keycode priority when they use the same
+  key and modifiers as a switcher shortcut.
+
 ## v0.7.4
 
 ### Fixed

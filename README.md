@@ -16,8 +16,9 @@ omarchy plugin add https://github.com/harryxu/omarchy-super-switcher.git --enabl
 
 The plugin registers `Super + Tab`, `` Super + ` ``, `Alt + Tab`, and their
 Shift variants when those shortcuts are free. Existing Omarchy and custom
-global bindings keep their keys. To use an occupied shortcut for the switcher,
-free it in your Hyprland configuration and reload Hyprland.
+global bindings keep their keys, including bindings declared with `code:`.
+To use an occupied shortcut for the switcher, free it in your Hyprland
+configuration and reload Hyprland.
 
 Run `hyprctl reload` after upgrading from v0.7.3 or earlier to clear the old
 switcher bindings and restore bindings from your configuration.
