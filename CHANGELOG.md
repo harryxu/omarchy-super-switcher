@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- Take over supported stock shortcuts automatically on Omarchy hosts that
-  provide managed default bindings.
-
 ## v0.7.6
 
 ### Fixed

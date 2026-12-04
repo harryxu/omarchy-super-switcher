@@ -31,14 +31,6 @@ Item {
   property int borderWidth: -1
   property string appModifier: "super"
   property string workspaceModifier: "alt"
-  readonly property string shortcutOwnerToken: Date.now().toString(16) + Math.random().toString(16).slice(2)
-
-  FileView {
-    id: shortcutOwner
-    path: "/proc/self/stat"
-    printErrors: false
-    blockLoading: true
-  }
 
   FileView {
     id: previewModeFile
@@ -117,8 +109,7 @@ Item {
     if (submapControl.running) return
     submapControl.entering = panel.showRequested
     submapControl.generation = panel.releaseGeneration
-    var command = SwitcherKeys.submapCommand(panel.showRequested, root.appModifier, root.workspaceModifier,
-      root.shortcutOwnerToken)
+    var command = SwitcherKeys.submapCommand(panel.showRequested, root.appModifier, root.workspaceModifier)
     // Read the current options as part of entering the submap, including changes made since a reload.
     submapControl.readingBlur = panel.showRequested && root.backgroundMode !== "translucent"
     submapControl.command = submapControl.readingBlur
@@ -749,7 +740,7 @@ Item {
 
   HyprlandProcess {
     id: listBindings
-    command: ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand]
+    command: ["hyprctl", "--batch", "j/binds;/binds"]
     stdout: StdioCollector { id: bindingList }
     onExited: function(exitCode, exitStatus) {
       if (registerBindings.pending || exitCode !== 0 || exitStatus !== 0) {
@@ -758,11 +749,8 @@ Item {
       }
       var bindings = SwitcherKeys.parseBindingSnapshot(bindingList.text)
       if (!bindings) return
-      var owner = SwitcherKeys.processIdentity(shortcutOwner.text())
-      if (owner) owner.token = root.shortcutOwnerToken
-      var management = SwitcherKeys.reconcileStockShortcuts(bindingList.text, bindings, owner)
       registerBindings.command = ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
-        + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings, management)]
+        + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings)]
       registerBindings.running = true
     }
   }
@@ -790,6 +778,5 @@ Item {
 
   // Cleanup must outlive this component, but the detached helper has a deadline.
   Component.onDestruction: Quickshell.execDetached(["timeout", "--signal=KILL", "1s",
-    "hyprctl", "eval", SwitcherKeys.releaseStockShortcuts(root.shortcutOwnerToken)
-      + SwitcherKeys.submapCommand(false, root.appModifier, root.workspaceModifier)])
+    "hyprctl", "eval", SwitcherKeys.submapCommand(false, root.appModifier, root.workspaceModifier)])
 }

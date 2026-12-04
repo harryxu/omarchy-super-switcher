@@ -111,10 +111,9 @@ function bindingApplies(binding, modmask, submap) {
     && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
 }
 
-function bindingOwners(bindings, modmask, key, submap, excludedSlot) {
+function bindingOwners(bindings, modmask, key, submap) {
   return bindings.filter(function(binding) {
     if (!bindingApplies(binding, modmask, submap)) return false
-    if (excludedSlot && binding.omarchySlot === excludedSlot) return false
     var name = String(binding.key).toLowerCase()
     return name === key || (key === "grave" && name === "quoteleft")
   }).map(function(binding) {
@@ -124,72 +123,20 @@ function bindingOwners(bindings, modmask, key, submap, excludedSlot) {
   }).join(", ")
 }
 
-function occupiedKeycodes(bindings, submap, mask, excludedSlot) {
-  var codes = new Set()
-  bindings.forEach(function(binding) {
-    if (!bindingApplies(binding, mask, submap) || binding.mouse || binding.catch_all
-        || (excludedSlot && binding.omarchySlot === excludedSlot)) return
-    var code = Number.isSafeInteger(binding.keycode) && binding.keycode > 0 ? binding.keycode : physicalKeycode(binding.key)
-    // An opaque physical bind must also take precedence if the report lost its code.
-    if (code || !binding.key) codes.add(code)
-  })
-  return "{ " + Array.from(codes, function(code) { return "[" + code + "] = true" }).join(", ") + " }"
-}
-
 function keycodeOccupants(bindings, submap) {
   return [8, 9, 64, 65].map(function(mask) {
-    return "[" + mask + "] = " + occupiedKeycodes(bindings, submap, mask)
+    var codes = new Set()
+    bindings.forEach(function(binding) {
+      if (!bindingApplies(binding, mask, submap) || binding.mouse || binding.catch_all) return
+      var code = Number.isSafeInteger(binding.keycode) && binding.keycode > 0 ? binding.keycode : physicalKeycode(binding.key)
+      // An opaque physical bind must also take precedence if the report lost its code.
+      if (code || !binding.key) codes.add(code)
+    })
+    return "[" + mask + "] = { " + Array.from(codes, function(code) { return "[" + code + "] = true" }).join(", ") + " }"
   }).join(", ")
 }
 
-function occupiedKeysyms(bindings, mask, slot) {
-  // A stock physical bind can have a different keysym in another layout.
-  // Check named competitors against the actual pressed keys in that case.
-  var candidates = bindings.filter(function(binding) {
-    return bindingApplies(binding, mask, "") && binding.omarchySlot !== slot
-      && !binding.mouse && !binding.catch_all && /^[A-Za-z0-9_]+$/.test(binding.key || "")
-  }).map(function(binding) {
-    var arg = String(binding.arg)
-    var owner = binding.dispatcher === "__lua" && /^\d+$/.test(arg) ? arg : ""
-    return "{ " + JSON.stringify(binding.key) + ", " + JSON.stringify(owner) + " }"
-  })
-  return "{ " + candidates.join(", ") + " }"
-}
-
-function processIdentity(stat) {
-  var match = /^(\d+) \(.*\) (\S+(?: +\S+)*)$/.exec(String(stat).trim())
-  var start = match && match[2].split(/ +/)[19]
-  return start && /^\d+$/.test(start) ? { pid: match[1], started: start } : null
-}
-
-var bindingSnapshotCommand = "j/binds;/binds;repl return o and o.plugin_shortcuts and o.plugin_shortcuts.snapshot() or \"\""
-
-function reconcileStockShortcuts(response, bindings, owner) {
-  if (!owner || !/^[\da-f]+$/.test(owner.token)) return null
-  var line = response.trim().split("\n").pop()
-  var match = /^omarchy-plugin-shortcuts-v1 ([a-f0-9-]{36})((?: \d+:(?:[a-z-]+))*)$/.exec(line)
-  if (!match) return null
-
-  var stock = new Map(match[2].trim().split(" ").filter(Boolean).map(function(item) { return item.split(":") }))
-  var slots = new Map()
-  bindings.forEach(function(binding) {
-    if (!binding || binding.submap !== "" || binding.dispatcher !== "__lua") return
-    var slot = stock.get(String(binding.arg))
-    if (!slot) return
-    binding.ignore_mods = false
-    if (slot === "-") return
-    binding.omarchySlot = slot
-    slots.set(slot, binding)
-  })
-  return { generation: match[1], owner: owner, slots: slots }
-}
-
-function releaseStockShortcuts(token) {
-  if (!/^[\da-f]+$/.test(token)) return ""
-  return "if o and o.plugin_shortcuts then o.plugin_shortcuts.release(" + JSON.stringify(token) + ") end "
-}
-
-function bindingCommand(appModifier, workspaceModifier, globalBindings, management) {
+function bindingCommand(appModifier, workspaceModifier, globalBindings) {
   var appKey = normalizeModifier(appModifier, "super")
   var workspaceKey = normalizeModifier(workspaceModifier, "alt")
   if (appKey === workspaceKey) {
@@ -209,16 +156,10 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings, manageme
     [wsMod + " + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces", wsMask | 1, "tab"]
   ]
   var binds = shortcuts.map(function(shortcut) {
-    var slot = shortcut[0].toLowerCase().replace(/ \+ /g, "-")
-    var managed = management && management.slots.get(slot)
-    var globalOwners = globalBindings ? bindingOwners(globalBindings, shortcut[4], shortcut[5], "", managed ? slot : "") : ""
+    var globalOwners = globalBindings ? bindingOwners(globalBindings, shortcut[4], shortcut[5], "") : ""
     var submapOwners = globalBindings ? bindingOwners(globalBindings, shortcut[4], shortcut[5], submapName) : ""
     return `{
       key = "${shortcut[0]}", description = "${shortcut[1]}", modmask = ${shortcut[4]},
-      managed_slot = ${managed ? JSON.stringify(slot) : "nil"},
-      managed_keycodes = ${managed ? occupiedKeycodes(globalBindings, "", shortcut[4], slot) : "nil"},
-      managed_keysyms = ${managed && (managed.keycode || physicalKeycode(managed.key))
-        ? occupiedKeysyms(globalBindings, shortcut[4], slot) : "{}"},
       global_occupants = { ${globalOwners} }, submap_occupants = { ${submapOwners} },
       action = function() ${cycleCommand(shortcut[2], shortcut[3], true)} end
     }`
@@ -239,7 +180,6 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings, manageme
       switcher_binds.keycodes = {}
     end
     local shortcuts = { ${binds} }
-    local managed_actions = {}
     local function configure(scope, occupants)
       local installed = switcher_binds[scope]
       local owned = {}
@@ -254,19 +194,7 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings, manageme
       end
       local active = {}
       for _, spec in ipairs(shortcuts) do
-        if scope == "global" and spec.managed_slot then
-          if available(spec.key) then
-            managed_actions[spec.managed_slot] = function()
-              local key = shortcut.last_key
-              if not key or spec.managed_keycodes[0] or spec.managed_keycodes[key] then return false end
-              for _, candidate in ipairs(spec.managed_keysyms) do
-                if not owned[candidate[2]] and hl.is_key_down(candidate[1]) then return false end
-              end
-              spec.action()
-              return true
-            end
-          end
-        elseif available(spec.key) then
+        if available(spec.key) then
           local id = spec.key .. " / " .. spec.description .. " / keycode"
           local binding = installed[id]
           if not binding or binding:is_enabled() == nil then
@@ -300,14 +228,6 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings, manageme
         switcher_binds.submap_occupants[spec.key] = spec.submap_occupants
       end
       configure("global", global_occupants)
-      ${management ? `
-        if o and o.plugin_shortcuts then
-          o.plugin_shortcuts.claim("${management.generation}", {
-            plugin = "harryxu.super-switcher", token = "${management.owner.token}",
-            pid = "${management.owner.pid}", started = "${management.owner.started}",
-          }, managed_actions)
-        end
-      ` : ""}
     ` : ""}
     hl.define_submap("${submapName}", function()
       configure("submap", switcher_binds.submap_occupants)
@@ -321,13 +241,10 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings, manageme
   `
 }
 
-function submapCommand(active, appModifier, workspaceModifier, token) {
+function submapCommand(active, appModifier, workspaceModifier) {
   if (active) {
     // Also covers IPC opens that race the startup/reload registration process.
-    var watch = token && /^[\da-f]+$/.test(token)
-      ? " if o and o.plugin_shortcuts and o.plugin_shortcuts.watch_submap then o.plugin_shortcuts.watch_submap("
-          + JSON.stringify(token) + ") end" : ""
-    return bindingCommand(appModifier, workspaceModifier) + " hl.dispatch(hl.dsp.submap(\"" + submapName + "\"))" + watch
+    return bindingCommand(appModifier, workspaceModifier) + " hl.dispatch(hl.dsp.submap(\"" + submapName + "\"))"
   }
   // Never reset another application's submap during cleanup or shell startup.
   return "if hl.get_current_submap() == \"" + submapName + "\" then "
@@ -414,8 +331,6 @@ if (typeof module !== "undefined") module.exports = {
   cycleCommand: cycleCommand, bindingCommand: bindingCommand, shortcutHeldCommand: shortcutHeldCommand,
   parseHeldKeys: parseHeldKeys, pendingCommand: pendingCommand, releaseCommand: releaseCommand,
   parseBindingSnapshot: parseBindingSnapshot,
-  bindingSnapshotCommand: bindingSnapshotCommand, reconcileStockShortcuts: reconcileStockShortcuts,
-  processIdentity: processIdentity, releaseStockShortcuts: releaseStockShortcuts,
   submapName: submapName, submapCommand: submapCommand,
   normalizeModifier: normalizeModifier, parseModifierConfig: parseModifierConfig,
   layerSetupCommand: layerSetupCommand, blurStateCommand: blurStateCommand

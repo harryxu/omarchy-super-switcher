@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Verify stock shortcut takeover in a private, nested Omarchy session."""
+"""Run the throwaway host prototype in a private, nested Omarchy session."""
 
-import argparse
 import json
 import os
 from pathlib import Path
@@ -39,7 +38,7 @@ def until(description, check, timeout=8):
     raise RuntimeError(f"Timed out waiting for {description}")
 
 
-def stage(base, env, host_source=None):
+def stage(base, env):
     host = base / "omarchy"
     shell = host / "shell"
     shutil.copytree(OMARCHY / "shell", shell)
@@ -49,7 +48,7 @@ def stage(base, env, host_source=None):
         source = qml.read_text()
         isolated = source.replace('Quickshell.env("HOME")',
                                   'Quickshell.env("SWITCHER_PROTOTYPE_HOME")')
-        if qml == shell / "shell.qml" and host_source is None:
+        if qml == shell / "shell.qml":
             isolated = isolated.replace("  id: shell\n", "  id: shell\n\n" +
                                         (HERE / "lease.qml.inc").read_text(), 1)
         if isolated != source:
@@ -62,14 +61,14 @@ def stage(base, env, host_source=None):
         if file.suffix in (".qml", ".js", ".qsb", ".md", ".json", ".frag") or file.name == "LICENSE":
             shutil.copy2(file, installed / file.name)
     shutil.copytree(PLUGIN / "assets", installed / "assets")
-    if host_source is None:
-        keys = installed / "SwitcherKeys.js"
-        source = keys.read_text()
-        anchor = "local function configure(scope, occupants)\n"
-        assert source.count(anchor) == 1, "prototype patch no longer matches SwitcherKeys.js"
-        keys.write_text(source.replace(anchor, anchor +
-            '      if scope == "global" and _G.omarchy_default_shortcut_prototype'
-            ' and "${appKey}:${workspaceKey}" == "super:alt" then return end\n'))
+    # The host owns the global default chords while the plugin still owns its internal submap.
+    keys = installed / "SwitcherKeys.js"
+    source = keys.read_text()
+    anchor = "local function configure(scope, occupants)\n"
+    assert source.count(anchor) == 1, "prototype patch no longer matches SwitcherKeys.js"
+    keys.write_text(source.replace(anchor, anchor +
+        '      if scope == "global" and _G.omarchy_default_shortcut_prototype'
+        ' and "${appKey}:${workspaceKey}" == "super:alt" then return end\n'))
     builtin_ids = [json.loads(p.read_text())["id"] for p in
                    (shell / "plugins").glob("*/manifest.json")]
     (config_home / "shell.json").write_text(json.dumps({
@@ -92,18 +91,10 @@ def stage(base, env, host_source=None):
                PATH=f"{host / 'bin'}:{env['PATH']}",
                SWITCHER_PROTOTYPE_ACTIONS=str(actions),
                SWITCHER_PROTOTYPE_TILING=str(OMARCHY / "default/hypr/bindings/tiling.lua"))
-    if host_source is None:
-        package_path = f"{OMARCHY}/?.lua;"
-        load_helpers = f'dofile("{helpers}")'
-        load_bindings = f'dofile("{HERE / "host.lua"}")'
-    else:
-        package_path = f"{host_source}/?.lua;{OMARCHY}/?.lua;"
-        load_helpers = 'require("default.hypr.helpers")'
-        load_bindings = 'require("default.hypr.bindings.tiling")'
     config = base / "hyprland.lua"
     config.write_text(f"""
-package.path = {json.dumps(package_path, ensure_ascii=False)} .. package.path
-{load_helpers}
+package.path = "{OMARCHY}/?.lua;" .. package.path
+dofile("{helpers}")
 o.workspaces = require("default.hypr.monitor-workspaces")
 hl.monitor({{ output = "", mode = "preferred", position = "auto", scale = 1 }})
 hl.config({{ xwayland = {{ enabled = false }}, animations = {{ enabled = false }},
@@ -111,7 +102,7 @@ hl.config({{ xwayland = {{ enabled = false }}, animations = {{ enabled = false }
   misc = {{ disable_hyprland_logo = true, disable_splash_rendering = true }} }})
 hl.workspace_rule({{ workspace = "1", persistent = true }})
 hl.workspace_rule({{ workspace = "2", persistent = true }})
-{load_bindings}
+dofile("{HERE / 'host.lua'}")
 hl.define_submap("prototype-other", function()
   hl.bind("ALT + TAB", function()
     hl.dispatch(hl.dsp.event("prototype unrelated submap"))
@@ -131,8 +122,8 @@ def stop(process):
             process.wait(timeout=2)
 
 
-def validate(base, env, host_source=None):
-    shell, config, installed = stage(base, env, host_source)
+def validate(base, env):
+    shell, config, installed = stage(base, env)
     runtime = Path(env["XDG_RUNTIME_DIR"])
     processes = []
 
@@ -152,18 +143,6 @@ def validate(base, env, host_source=None):
         return cmd("hyprctl", "repl", command, check=check).strip('"')
 
     def expect(enabled, description):
-        if host_source is not None:
-            def check_route():
-                focus_workspace(1)
-                messages = key_events("logo", "Tab")
-                presses = [line for line in messages if line.startswith(f"custom>>{PLUGIN_ID} press ")]
-                return (len(presses) == 1 and workspace() == 1) if enabled else (
-                    not presses and workspace() == 2)
-
-            until(description, check_route)
-            print(f"PASS {description}", flush=True)
-            return
-
         counts = [0] * len(CHORDS) if enabled else IDLE
         expected = list(zip(counts, [str(enabled).lower()] * len(CHORDS)))
 
@@ -180,30 +159,11 @@ def validate(base, env, host_source=None):
         until(description, match)
         print(f"PASS {description}", flush=True)
 
-    def key(*modifiers_and_key, code=None):
+    def key(*modifiers_and_key):
         *modifiers, name = modifiers_and_key
         press = [arg for mod in modifiers for arg in ("-M", mod)]
         release = [arg for mod in reversed(modifiers) for arg in ("-m", mod)]
-        # wtype assigns explicit keysyms to evdev codes in argument order.
-        padding = [arg for index in range((code or 9) - 9)
-                   for arg in ("-k", f"U{0xe000 + index:04x}")]
-        cmd("wtype", *padding, *press, "-k", name, *release)
-
-    def read_events(events):
-        payload = b""
-        try:
-            while data := events.recv(8192):
-                payload += data
-        except TimeoutError:
-            pass
-        return payload.decode().splitlines()
-
-    def key_events(*chord, code=None):
-        with socket.socket(socket.AF_UNIX) as events:
-            events.connect(str(event_path))
-            events.settimeout(0.35)
-            key(*chord, code=code)
-            return read_events(events)
+        cmd("wtype", *press, "-k", name, *release)
 
     def workspace():
         return json.loads(cmd("hyprctl", "-j", "activeworkspace"))["id"]
@@ -230,7 +190,7 @@ def validate(base, env, host_source=None):
             (p.name for p in runtime.glob("wayland-*") if p.is_socket()), None))
         assert compositor.poll() is None, "The nested compositor stopped"
         assert not cmd("hyprctl", "configerrors"), "The nested compositor has config errors"
-        expect(False, "stock actions are enabled with the plugin disabled")
+        expect(False, "all eight stock actions are enabled with the plugin disabled")
         reach_other_workspace("logo", "Tab")
         print("PASS stock Super+Tab switches workspace before enabling the plugin", flush=True)
 
@@ -261,9 +221,18 @@ def validate(base, env, host_source=None):
             events.connect(str(event_path))
             events.settimeout(0.35)
 
+            def presses():
+                payload = b""
+                try:
+                    while True:
+                        payload += events.recv(8192)
+                except TimeoutError:
+                    pass
+                return payload.decode().splitlines()
+
             for modifiers, name, direction, mode in CHORDS:
-                key(*modifiers, name, code=49 if host_source and name == "grave" else None)
-                received = read_events(events)
+                key(*modifiers, name)
+                received = presses()
                 triggered = [event for event in received
                              if event.startswith(f"custom>>{PLUGIN_ID} press ")]
                 assert len(triggered) == 1, (modifiers, name, received)
@@ -274,7 +243,7 @@ def validate(base, env, host_source=None):
 
             cmd("hyprctl", "dispatch", 'hl.dsp.submap("prototype-other")')
             key("alt", "Tab")
-            assert "custom>>prototype unrelated submap" in read_events(events)
+            assert "custom>>prototype unrelated submap" in presses()
             cmd("hyprctl", "dispatch", 'hl.dsp.submap("reset")')
             print("PASS the unrelated submap still handles Alt+Tab", flush=True)
 
@@ -285,7 +254,7 @@ def validate(base, env, host_source=None):
         until("Super+Tab focuses the other app", lambda: focused().get("title") == "B", timeout=3)
         assert workspace() == 1, "The original Super+Tab workspace action also fired"
         focus("A1")
-        key("logo", "grave", code=49 if host_source else None)
+        key("logo", "grave")
         until("Super+grave focuses the other window of the app",
               lambda: focused().get("title") == "A2", timeout=3)
         reach_other_workspace("alt", "Tab")
@@ -294,24 +263,8 @@ def validate(base, env, host_source=None):
 
         cmd("hyprctl", "reload")
         expect(True, "the enabled plugin regains all six chords after Hyprland reload")
-        if host_source is not None:
-            stock_config = config.read_text()
-            config.write_text(stock_config + """
-hl.bind("CTRL + code:23", function()
-  hl.dispatch(hl.dsp.event("physical conflict"))
-end, { ignore_mods = true })
-""")
-            cmd("hyprctl", "reload")
-            until("the non-conflicting stock shortcut gets claimed after reload", lambda: any(
-                line.startswith(f"custom>>{PLUGIN_ID} press ") for line in key_events("logo", "grave", code=49)))
-            messages = key_events("alt", "Tab", code=23)
-            assert "custom>>physical conflict" in messages, messages
-            assert not any(line.startswith(f"custom>>{PLUGIN_ID} press ") for line in messages), messages
-            config.write_text(stock_config)
-            cmd("hyprctl", "reload")
-            expect(True, "stock routing survives a foreign physical ignore_mods binding and its removal")
         cmd("omarchy", "plugin", "disable", PLUGIN_ID)
-        expect(False, "omarchy plugin disable restores the stock actions")
+        expect(False, "omarchy plugin disable restores all eight stock actions")
         reach_other_workspace("logo", "Tab")
         print("PASS stock Super+Tab works after disabling the plugin", flush=True)
         cmd("omarchy", "plugin", "enable", PLUGIN_ID)
@@ -325,26 +278,8 @@ end, { ignore_mods = true })
         cmd("omarchy", "plugin", "enable", PLUGIN_ID)
         expect(True, "restaging the plugin gives it the same chords again")
 
-        if host_source is not None:
-            focus_workspace(1)
-            focus("A1")
-            # Assign Tab XKB code 23 and Super_L XKB code 133 in wtype's keymap.
-            def filler(start, stop):
-                return [arg for index in range(start, stop) for arg in ("-k", f"U{0xe000 + index:04x}")]
-
-            held_super = spawn("held-super", ["wtype", *filler(0, 14), "-k", "Tab", *filler(14, 123),
-                                              "-P", "Super_L", "-M", "logo", "-k", "Tab",
-                                              "-s", "3000", "-m", "logo", "-p", "Super_L"])
-            until("held app shortcut opens the switcher submap",
-                  lambda: cmd("hyprctl", "submap") == "harryxu-super-switcher", timeout=2)
-
         os.killpg(panel_host.pid, signal.SIGKILL)
         panel_host.wait(timeout=2)
-        if host_source is not None:
-            until("the default submap returns after the shell is killed",
-                  lambda: cmd("hyprctl", "submap") == "default", timeout=1)
-            print("PASS the shell can die with the switcher submap active", flush=True)
-            stop(held_super)
         expect(False, "the compositor restores stock actions when the shell stops")
         reach_other_workspace("logo", "Tab")
         print("PASS stock Super+Tab works after the shell is killed", flush=True)
@@ -362,12 +297,7 @@ end, { ignore_mods = true })
 def main():
     if os.environ.get("SWITCHER_PROTOTYPE_PRIVATE_BUS") != "1":
         env = dict(os.environ, SWITCHER_PROTOTYPE_PRIVATE_BUS="1")
-        os.execvpe("dbus-run-session", ["dbus-run-session", "--", sys.executable, *sys.argv], env)
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host-source", type=Path, help="Omarchy checkout with managed stock bindings")
-    args = parser.parse_args()
-    host_source = args.host_source.resolve() if args.host_source else None
+        os.execvpe("dbus-run-session", ["dbus-run-session", "--", sys.executable, __file__], env)
 
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     env = dict(os.environ)
@@ -389,7 +319,7 @@ def main():
                    GIO_USE_VFS="local", QT_QPA_PLATFORM="wayland",
                    HYPRLAND_NO_SD_VARS="1", HYPRLAND_NO_SD_NOTIFY="1",
                    SWITCHER_PROTOTYPE_HOME=str(private_home))
-        validate(base, env, host_source)
+        validate(base, env)
 
 
 if __name__ == "__main__":

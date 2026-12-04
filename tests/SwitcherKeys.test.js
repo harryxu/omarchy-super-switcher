@@ -562,53 +562,6 @@ test("a physical binding can occupy the same key under a different modifier mask
   `, [133]), "harryxu.super-switcher press 1 133 apps 1\nharryxu.super-switcher press 1 133 windows 2\nharryxu.super-switcher press 1 133 apps 3")
 })
 
-test("managed stock shortcuts route through the host and still yield to foreign binds", () => {
-  const stock = (arg, key, modmask, keycode = 0) => ({arg, key, modmask, keycode, submap: "", dispatcher: "__lua"})
-  const bindings = [
-    stock("11", "TAB", 64),
-    stock("12", "TAB", 8),
-    stock("13", "TAB", 68),
-    stock("14", "", 64, 49),
-    {key: "TAB", modmask: 64, submap: "other"},
-    {key: "", keycode: 23, modmask: 4, submap: "", ignore_mods: true},
-    {key: "section", modmask: 4, submap: "other", submap_universal: true},
-    {key: "TAB", modmask: 1, submap: "", ignore_mods: false},
-  ]
-  const epoch = "01234567-89ab-cdef-0123-456789abcdef"
-  const owner = {token: "abcd", pid: "120", started: "123456"}
-  const management = keys.reconcileStockShortcuts(
-    "\nomarchy-plugin-shortcuts-v1 " + epoch + " 11:super-tab 12:alt-tab 13:- 14:super-grave\n",
-    bindings, owner)
-  const command = keys.bindingCommand("super", "alt", bindings, management)
-  const output = lua(`
-    local routes
-    o = { plugin_shortcuts = {
-      claim = function(epoch, owner, actions)
-        assert(epoch == "${epoch}" and owner.token == "abcd" and owner.started == "123456")
-        routes = actions
-      end,
-    } }
-    ${command}
-    for _, binding in ipairs(bindings) do
-      assert(binding.submap ~= "" or binding.chord ~= "SUPER + TAB",
-        "Omarchy already owns the global binding")
-    end
-    keyEvent(23, 1)
-    assert(not routes["super-tab"](), "An ignore-mods physical bind takes priority")
-    assert(not routes["alt-tab"]())
-    keyEvent(90, 1)
-    assert(routes["super-tab"]())
-    local isDown = hl.is_key_down
-    hl.is_key_down = function(key)
-      if type(key) == "string" and key ~= "a" and key ~= "A" then return key == "section" end
-      return isDown(key)
-    end
-    keyEvent(49, 1)
-    assert(not routes["super-grave"](), "A physical stock key respects its keysym in another layout")
-  `)
-  assert.equal(output, "harryxu.super-switcher press 1 none apps 1")
-})
-
 test("the batch report recovers Lua keycodes hidden in the JSON and leaves other physical keys usable", () => {
   const makeBinding = (arg) => ({ key: "", keycode: 0, modmask: 64, submap: "", catch_all: false, dispatcher: "__lua", arg })
   const bindings = [makeBinding("12"), makeBinding("13")]
