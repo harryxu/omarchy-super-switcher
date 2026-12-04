@@ -14,14 +14,19 @@ and the `timeout` command from GNU coreutils.
 omarchy plugin add https://github.com/harryxu/omarchy-super-switcher.git --enable
 ```
 
-The plugin registers `Super + Tab`, `` Super + ` ``, `Alt + Tab`, and their
-Shift variants when those shortcuts are free. Existing Omarchy and custom
-global bindings keep their keys, including bindings declared with `code:`.
-To use an occupied shortcut for the switcher, free it in your Hyprland
-configuration and reload Hyprland.
+Enabling the plugin registers `Super + Tab`, `` Super + ` ``, `Alt + Tab`,
+and their Shift variants. It takes over the matching stock Omarchy actions
+when the binding report identifies the complete default group in the
+global submap. A matching custom binding or a matching binding in another
+submap causes the switcher to leave that shortcut alone.
 
-Hyprland 0.56 omits `ignore_mods` from its binding report. On that version, a
-binding on the same key can take priority across modifier combinations.
+The takeover is applied at runtime. When the plugin is disabled or its
+modifiers change, it reloads Hyprland if it replaced any defaults so the
+configured actions can be restored.
+
+Hyprland 0.56 omits `ignore_mods` from its binding report. On that version,
+a custom binding on the same key can take priority across modifier
+combinations.
 
 Run `hyprctl reload` after upgrading from v0.7.3 or earlier to clear the old
 switcher bindings and restore bindings from your configuration.

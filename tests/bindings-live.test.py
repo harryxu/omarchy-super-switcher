@@ -5,6 +5,7 @@ Run with this plugin enabled on an unlocked Hyprland desktop. The current
 theme is preserved; this invokes only its compositor-reload step. Use the
 default switcher modifiers. Existing global shortcuts can occupy switcher keys.
 """
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -28,32 +29,24 @@ def bindings():
         vm.runInNewContext(source, context)
         process.stdout.write(JSON.stringify(context.module.exports.parseBindingSnapshot(fs.readFileSync(0, 'utf8'))))
     ''', SWITCHER_KEYS], input=result, text=True, capture_output=True, check=True)
-    return [binding for binding in json.loads(parsed.stdout) if binding['key'].upper() in ('TAB', 'GRAVE', 'QUOTELEFT')]
+    return json.loads(parsed.stdout)
 
 
-def check_bindings():
-    current = bindings()
-    for chord, description in EXPECTED.items():
-        key, modmask = chord
-        names = ('GRAVE', 'QUOTELEFT') if key == 'GRAVE' else (key,)
-        key_bindings = [binding for binding in current if binding['key'].upper() in names]
-        competitors = [binding for binding in key_bindings
-                       if binding.get('description') != EXPECTED.get((key, binding['modmask']))
-                       and (binding['modmask'] == modmask or binding.get('ignore_mods') is not False)]
-        occupied_globally = any(binding.get('submap', '') == '' or is_universal(binding)
-                                for binding in competitors)
-        occupied_in_switcher = any(binding.get('submap', '') == SUBMAP or is_universal(binding)
-                                   for binding in competitors)
-        for submap, occupied in (('', occupied_globally), (SUBMAP, occupied_in_switcher)):
-            installed = sum(binding.get('description') == description and binding.get('submap', '') == submap
-                            and binding['modmask'] == modmask for binding in key_bindings)
-            if installed != int(not occupied):
-                return False
-    return True
-
-
-def is_universal(binding):
-    return binding.get('submap_universal') in (True, 'true')
+def switcher_shortcuts():
+    shortcuts = Counter()
+    for binding in bindings():
+        key = binding['key'].upper()
+        if key == 'CODE:49':
+            key = 'GRAVE'
+        elif not key:
+            key = {23: 'TAB', 49: 'GRAVE'}.get(binding['keycode'])
+        elif key == 'QUOTELEFT':
+            key = 'GRAVE'
+        scope = binding['submap']
+        description = EXPECTED.get((key, binding['modmask']))
+        if description is not None and scope in ('', SUBMAP) and description == binding.get('description'):
+            shortcuts[(scope, key, binding['modmask'], description)] += 1
+    return shortcuts
 
 
 def main():
@@ -64,17 +57,19 @@ def main():
     # accidentally repair the bindings and hide a missing reload listener.
     print('Waiting for the startup binding-retry window to expire...', flush=True)
     time.sleep(14)
+    expected = switcher_shortcuts()
+    assert expected and max(expected.values()) == 1, f'Invalid initial bindings: {expected}'
     for attempt in range(2):
         subprocess.run(['hyprctl', 'reload'], check=True, stdout=subprocess.DEVNULL)
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
-            if check_bindings():
-                print(f'PASS reload {attempt + 1}: free global/submap shortcuts restored without duplicates', flush=True)
+            current = switcher_shortcuts()
+            if current == expected:
+                print(f'PASS reload {attempt + 1}: global/submap shortcuts restored without duplicates', flush=True)
                 break
             time.sleep(0.1)
         else:
-            descriptions = [(binding['key'], binding['modmask'], binding.get('description')) for binding in bindings()]
-            raise AssertionError(f'Switcher bindings did not recover after reload: {descriptions}')
+            raise AssertionError(f'Switcher bindings did not recover after reload: {current}')
 
 
 if __name__ == '__main__':

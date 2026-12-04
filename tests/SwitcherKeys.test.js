@@ -528,6 +528,68 @@ test("global bindings skip stock and universal conflicts and recognize their own
   `)
 })
 
+test("a fresh stock shortcut is replaced only in the global submap", () => {
+  const stock = {key: "TAB", modmask: 64, submap: "", submap_universal: "false",
+    dispatcher: "__lua", arg: "1", description: "Next workspace"}
+  const otherStock = {...stock, modmask: 68, arg: "2", description: "Former workspace"}
+  const occupied = (binding, message) => {
+    const command = keys.bindingCommand("super", "alt", [stock, otherStock, binding], "test", "scan")
+    assert.equal(lua(`
+      _G.harryxu_super_switcher_scan = "scan"
+      local original = hl.bind("SUPER + TAB", function() print("stock") end)
+      hl.unbind = function() error("must leave ${message} alone") end
+      ${command}
+      assert(original:is_enabled())
+      invoke("SUPER + TAB")
+    `), "stock")
+  }
+  occupied({...stock, submap: "user", arg: "3"}, "the same chord in another submap")
+  occupied({...stock, arg: "3", description: "Custom event"}, "custom shortcut")
+  occupied({key: "", keycode: 23, submap: "", modmask: 4, ignore_mods: true}, "physical conflict")
+  occupied({key: "TAB", submap: "", modmask: 4}, "ambiguous modifier behavior")
+
+  const command = keys.bindingCommand("super", "alt", [stock, otherStock], "test", "scan")
+  assert.equal(lua(`
+    local original = hl.bind("SUPER + TAB", function() error("stock fired") end)
+    local other = hl.bind("SUPER + CTRL + TAB", function() end)
+    local function apply() ${command} end
+    apply()
+    assert(original:is_enabled(), "a stale scan cannot remove bindings")
+    _G.harryxu_super_switcher_scan = "scan"
+    apply()
+    assert(original:is_enabled() == nil and other:is_enabled())
+    invoke("SUPER + TAB")
+    ${keys.cleanupBindingsCommand("test")}
+  `), "harryxu.super-switcher press 1 none apps 1\nhyprctl reload")
+})
+
+test("the native physical grave shortcut remains usable after another scan", () => {
+  const stock = {key: "", keycode: 49, modmask: 64, submap: "", submap_universal: "false",
+    dispatcher: "__lua", arg: "1", description: "Toggle Quake console"}
+  const first = keys.bindingCommand("super", "alt", [stock], "test", "scan")
+  // The first scan also installs two app bindings before it reaches grave.
+  const own = {...stock, arg: "4", description: "Window switcher next"}
+  const retry = keys.bindingCommand("super", "alt", [own], "test", "scan")
+  const alternateLayout = keys.bindingCommand("super", "alt", [own, {
+    key: "section", submap: "", modmask: 64, dispatcher: "exec",
+  }], "test", "scan")
+  assert.equal(lua(`
+    _G.harryxu_super_switcher_scan = "scan"
+    hl.bind("SUPER + code:49", function() error("stock fired") end)
+    ${first}
+    invoke("SUPER + code:49", "", 49)
+    ${retry}
+    invoke("SUPER + code:49", "", 49)
+    ${alternateLayout}
+    local isDown = hl.is_key_down
+    hl.is_key_down = function(key)
+      if key == "section" then return true end
+      return isDown(key)
+    end
+    assert(not invoke("SUPER + code:49", "", 49).ok, "A competing keysym wins on another layout")
+  `), "harryxu.super-switcher press 1 none windows 1\nharryxu.super-switcher press 1 none windows 2")
+})
+
 test("a physical-key binding takes precedence on that key without blocking another key for the same symbol", () => {
   const bindings = [
     { key: "", keycode: 23, modmask: 64, submap: "", dispatcher: "__lua", arg: "90" },

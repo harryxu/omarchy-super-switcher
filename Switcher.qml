@@ -31,6 +31,7 @@ Item {
   property int borderWidth: -1
   property string appModifier: "super"
   property string workspaceModifier: "alt"
+  readonly property string bindingOwner: Date.now().toString(16) + Math.random().toString(16).slice(2)
 
   FileView {
     id: previewModeFile
@@ -728,19 +729,25 @@ Item {
     property bool pending: false
     function request() {
       if (running || listBindings.running) pending = true
-      else listBindings.running = true
+      else listBindings.request()
     }
     function runPending() {
       if (!pending) return
       pending = false
-      listBindings.running = true
+      listBindings.request()
     }
     onExited: runPending()
   }
 
   HyprlandProcess {
     id: listBindings
-    command: ["hyprctl", "--batch", "j/binds;/binds"]
+    property int revision: 0
+    property string scan: ""
+    function request() {
+      scan = root.bindingOwner + "-" + (++revision)
+      command = ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand(scan)]
+      running = true
+    }
     stdout: StdioCollector { id: bindingList }
     onExited: function(exitCode, exitStatus) {
       if (registerBindings.pending || exitCode !== 0 || exitStatus !== 0) {
@@ -750,7 +757,7 @@ Item {
       var bindings = SwitcherKeys.parseBindingSnapshot(bindingList.text)
       if (!bindings) return
       registerBindings.command = ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
-        + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings)]
+        + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings, root.bindingOwner, scan)]
       registerBindings.running = true
     }
   }
@@ -778,5 +785,5 @@ Item {
 
   // Cleanup must outlive this component, but the detached helper has a deadline.
   Component.onDestruction: Quickshell.execDetached(["timeout", "--signal=KILL", "1s",
-    "hyprctl", "eval", SwitcherKeys.submapCommand(false, root.appModifier, root.workspaceModifier)])
+    "hyprctl", "eval", SwitcherKeys.cleanupBindingsCommand(root.bindingOwner)])
 }

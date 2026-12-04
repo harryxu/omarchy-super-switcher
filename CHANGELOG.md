@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Automatically take over recognized stock Omarchy switcher shortcuts when
+  the binding report shows no competing custom or submap binding.
+
 ## v0.7.6
 
 ### Fixed
