@@ -82,33 +82,40 @@ function parseBindingSnapshot(response) {
   if (!Array.isArray(bindings)) return null
   if (separator < 0) return bindings
 
-  // On Hyprland 0.56, Lua code: binds can report an empty JSON key and a zero
-  // keycode. The text listing exposes displayKey for those same entries.
+  // Hyprland 0.56's text listing recovers keycodes omitted from JSON.
+  // Hyprland 0.57 also reports flags in the text listing.
   var text = response.slice(separator + 3)
-  var rows = /^bind[a-z]*\n\tmodmask: (\d+)\n\tsubmap: ([^\n]*)\n\tkey: ([^\n]*)\n\tkeycode: (\d+)\n\tcatchall: (true|false)\n\tdescription: /gm
+  var rows = /^bind[a-z]*\n(?:\tflags: ((?:[a-z_]+(?:, [a-z_]+)*)?)\n)?\tmodmask: (\d+)\n\tsubmap: ([^\n]*)\n\tkey: ([^\n]*)\n\tkeycode: (\d+)\n\tcatchall: (true|false)\n\tdescription: /gm
   var entries = []
   var row
   while ((row = rows.exec(text)) !== null) entries.push(row)
   if (entries.length !== bindings.length || !bindings.every(function(binding, index) {
     var entry = entries[index]
-    return binding && binding.modmask === Number(entry[1]) && binding.submap === entry[2]
-      && (!binding.key || binding.key === entry[3]) && binding.keycode === Number(entry[4])
-      && String(binding.catch_all) === entry[5]
+    return binding && binding.modmask === Number(entry[2]) && binding.submap === entry[3]
+      && (!binding.key || binding.key === entry[4]) && binding.keycode === Number(entry[5])
+      && String(binding.catch_all) === entry[6]
   })) return bindings
 
   return bindings.map(function(binding, index) {
-    if (!binding.key && !binding.keycode) binding.keycode = physicalKeycode(entries[index][3])
+    var entry = entries[index]
+    if (!binding.key && !binding.keycode) binding.keycode = physicalKeycode(entry[4])
+    if (typeof binding.ignore_mods !== "boolean" && entry[1] !== undefined)
+      binding.ignore_mods = entry[1].split(", ").indexOf("ignore_mods") !== -1
     return binding
   })
 }
 
-function bindingInSubmap(binding, submap) {
-  return binding && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
+function bindingApplies(binding, modmask, submap) {
+  // Older reports cannot tell us whether the existing bind matches every mask.
+  return binding && (binding.modmask === modmask || binding.ignore_mods !== false)
+    && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
 }
 
 function bindingOwners(bindings, modmask, key, submap) {
   return bindings.filter(function(binding) {
-    return bindingInSubmap(binding, submap) && binding.modmask === modmask && String(binding.key).toLowerCase() === key
+    if (!bindingApplies(binding, modmask, submap)) return false
+    var name = String(binding.key).toLowerCase()
+    return name === key || (key === "grave" && name === "quoteleft")
   }).map(function(binding) {
     // Only callback IDs from this compositor can match a retained handle.
     var arg = String(binding.arg)
@@ -120,7 +127,7 @@ function keycodeOccupants(bindings, submap) {
   return [8, 9, 64, 65].map(function(mask) {
     var codes = new Set()
     bindings.forEach(function(binding) {
-      if (!bindingInSubmap(binding, submap) || binding.modmask !== mask || binding.mouse || binding.catch_all) return
+      if (!bindingApplies(binding, mask, submap) || binding.mouse || binding.catch_all) return
       var code = Number.isSafeInteger(binding.keycode) && binding.keycode > 0 ? binding.keycode : physicalKeycode(binding.key)
       // An opaque physical bind must also take precedence if the report lost its code.
       if (code || !binding.key) codes.add(code)

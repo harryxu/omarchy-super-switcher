@@ -426,7 +426,7 @@ test("modifier config parsing normalizes valid pairs and falls back to defaults"
 
 test("custom modifier configuration swaps switcher bindings while keeping user shortcuts", () => {
   const userBindings = [
-    { key: "grave", modmask: 8, submap: "", dispatcher: "__lua", arg: "2" },
+    { key: "grave", modmask: 8, submap: "", dispatcher: "__lua", arg: "2", ignore_mods: false },
     { key: "grave", modmask: 64, submap: "user-mode", dispatcher: "__lua", arg: "3" },
     { key: "grave", modmask: 8, submap: "user-mode", dispatcher: "__lua", arg: "4" },
   ]
@@ -501,7 +501,7 @@ test("custom modifier configuration swaps switcher bindings while keeping user s
 })
 
 test("global bindings skip stock and universal conflicts and recognize their own Lua handles", () => {
-  const stock = { key: "TAB", modmask: 64, submap: "", dispatcher: "__lua", arg: "1" }
+  const stock = { key: "TAB", modmask: 64, submap: "", dispatcher: "__lua", arg: "1", ignore_mods: false }
   const universal = { key: "Grave", modmask: 64, submap: "user-mode", submap_universal: "true", dispatcher: "exec", arg: "2" }
   // The first two bindings belong to other code. The first switcher handle is
   // the remaining app shortcut, Super+Shift+Tab.
@@ -545,6 +545,23 @@ test("a physical-key binding takes precedence on that key without blocking anoth
   `, [133]), "harryxu.super-switcher press 1 133 apps 1\nharryxu.super-switcher press 1 133 windows 2")
 })
 
+test("a physical binding can occupy the same key under a different modifier mask", () => {
+  const bindings = [
+    { key: "", keycode: 23, modmask: 0, submap: "", dispatcher: "__lua", arg: "90" },
+    { key: "", keycode: 51, modmask: 4, submap: "other", submap_universal: "true", ignore_mods: true },
+  ]
+  assert.equal(lua(`
+    ${bindingCommand("super", "alt", bindings)}
+    assert(invoke("SUPER + TAB", "", 23).ok == false, "Hyprland can omit the ignore_mods flag")
+    assert(invoke("ALT + SHIFT + TAB", "", 23).ok == false)
+    assert(invoke("SUPER + TAB", "", 91).ok == true)
+    ${keys.submapCommand(true)}
+    assert(invoke("SUPER + SHIFT + grave", currentSubmap, 51).ok == false)
+    assert(invoke("SUPER + grave", currentSubmap, 49).ok == true)
+    assert(invoke("SUPER + TAB", currentSubmap, 23).ok == true, "A default binding stays in its submap")
+  `, [133]), "harryxu.super-switcher press 1 133 apps 1\nharryxu.super-switcher press 1 133 windows 2\nharryxu.super-switcher press 1 133 apps 3")
+})
+
 test("the batch report recovers Lua keycodes hidden in the JSON and leaves other physical keys usable", () => {
   const makeBinding = (arg) => ({ key: "", keycode: 0, modmask: 64, submap: "", catch_all: false, dispatcher: "__lua", arg })
   const bindings = [makeBinding("12"), makeBinding("13")]
@@ -560,8 +577,31 @@ test("the batch report recovers Lua keycodes hidden in the JSON and leaves other
     assert(invoke("SUPER + grave", "", 49).ok == true)
     ${bindingCommand("super", "alt", keys.parseBindingSnapshot(JSON.stringify(bindings) + "\n\n\ntruncated"))}
     assert(invoke("SUPER + grave", "", 49).ok == false, "An unidentified physical bind is treated as occupied")
-    assert(invoke("ALT + TAB", "", 23).ok == true, "The guard must match the modifier mask")
+    assert(invoke("ALT + TAB", "", 23).ok == false, "The missing flag can hide a conflict under another mask")
+    ${keys.submapCommand(true)}
+    assert(invoke("ALT + TAB", currentSubmap, 23).ok == true)
   `, [133]), "harryxu.super-switcher press 1 133 windows 1\nharryxu.super-switcher press 1 133 workspaces 2")
+})
+
+test("text flags distinguish exact masks from ignore_mods and preserve unrelated shortcuts", () => {
+  const bindings = [
+    { key: "", keycode: 23, modmask: 64, submap: "", catch_all: false },
+    { key: "quoteleft", keycode: 0, modmask: 4, submap: "", catch_all: false },
+  ]
+  const text = [
+    "bind\n\tflags: \n\tmodmask: 64\n\tsubmap: \n\tkey: SUPER + code:23\n\tkeycode: 23\n\tcatchall: false\n\tdescription: Tab",
+    "bind\n\tflags: locked, ignore_mods\n\tmodmask: 4\n\tsubmap: \n\tkey: quoteleft\n\tkeycode: 0\n\tcatchall: false\n\tdescription: Grave",
+  ].join("\n\n")
+  const report = keys.parseBindingSnapshot(JSON.stringify(bindings) + "\n\n\n" + text)
+  assert.deepEqual(plain(report.map(binding => binding.ignore_mods)), [false, true])
+  assert.equal(lua(`
+    ${bindingCommand("super", "alt", report)}
+    assert(invoke("SUPER + TAB", "", 23).ok == false)
+    assert(invoke("ALT + TAB", "", 23).ok == true)
+    local global = _G.harryxu_super_switcher_bindings.global
+    assert(not global["SUPER + grave / Window switcher next / keycode"])
+    assert(not global["SUPER + SHIFT + grave / Window switcher prev / keycode"])
+  `, [64]), "harryxu.super-switcher press 1 64 workspaces 1")
 })
 
 test("an in-place upgrade disables old callbacks and waits for a snapshot before handling physical keys", () => {

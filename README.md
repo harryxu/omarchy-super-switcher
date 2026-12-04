@@ -20,6 +20,9 @@ global bindings keep their keys, including bindings declared with `code:`.
 To use an occupied shortcut for the switcher, free it in your Hyprland
 configuration and reload Hyprland.
 
+Hyprland 0.56 omits `ignore_mods` from its binding report. On that version, a
+binding on the same key can take priority across modifier combinations.
+
 Run `hyprctl reload` after upgrading from v0.7.3 or earlier to clear the old
 switcher bindings and restore bindings from your configuration.
 

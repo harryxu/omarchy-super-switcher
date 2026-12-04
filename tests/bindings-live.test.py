@@ -7,6 +7,7 @@ default switcher modifiers. Existing global shortcuts can occupy switcher keys.
 """
 import json
 import os
+from pathlib import Path
 import subprocess
 import time
 
@@ -14,26 +15,38 @@ EXPECTED = {('TAB', 64): 'App switcher next', ('TAB', 65): 'App switcher prev',
             ('GRAVE', 64): 'Window switcher next', ('GRAVE', 65): 'Window switcher prev',
             ('TAB', 8): 'Workspace switcher next', ('TAB', 9): 'Workspace switcher prev'}
 SUBMAP = 'harryxu-super-switcher'
+SWITCHER_KEYS = Path(__file__).resolve().parents[1] / 'SwitcherKeys.js'
 
 
 def bindings():
-    result = subprocess.check_output(['hyprctl', '-j', 'binds'], text=True)
-    return [binding for binding in json.loads(result)
-            if (binding['key'].upper(), binding['modmask']) in EXPECTED]
+    result = subprocess.check_output(['hyprctl', '--batch', 'j/binds;/binds'], text=True)
+    parsed = subprocess.run(['node', '-e', r'''
+        const fs = require('node:fs')
+        const vm = require('node:vm')
+        const context = { module: { exports: {} } }
+        const source = fs.readFileSync(process.argv[1], 'utf8').replace(/^\.pragma library\s*/, '')
+        vm.runInNewContext(source, context)
+        process.stdout.write(JSON.stringify(context.module.exports.parseBindingSnapshot(fs.readFileSync(0, 'utf8'))))
+    ''', SWITCHER_KEYS], input=result, text=True, capture_output=True, check=True)
+    return [binding for binding in json.loads(parsed.stdout) if binding['key'].upper() in ('TAB', 'GRAVE', 'QUOTELEFT')]
 
 
 def check_bindings():
     current = bindings()
     for chord, description in EXPECTED.items():
-        chord_bindings = [binding for binding in current
-                          if (binding['key'].upper(), binding['modmask']) == chord]
+        key, modmask = chord
+        names = ('GRAVE', 'QUOTELEFT') if key == 'GRAVE' else (key,)
+        key_bindings = [binding for binding in current if binding['key'].upper() in names]
+        competitors = [binding for binding in key_bindings
+                       if binding.get('description') != EXPECTED.get((key, binding['modmask']))
+                       and (binding['modmask'] == modmask or binding.get('ignore_mods') is not False)]
         occupied_globally = any(binding.get('submap', '') == '' or is_universal(binding)
-                                for binding in chord_bindings if binding.get('description') != description)
+                                for binding in competitors)
         occupied_in_switcher = any(binding.get('submap', '') == SUBMAP or is_universal(binding)
-                                   for binding in chord_bindings if binding.get('description') != description)
+                                   for binding in competitors)
         for submap, occupied in (('', occupied_globally), (SUBMAP, occupied_in_switcher)):
             installed = sum(binding.get('description') == description and binding.get('submap', '') == submap
-                            for binding in chord_bindings)
+                            and binding['modmask'] == modmask for binding in key_bindings)
             if installed != int(not occupied):
                 return False
     return True

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.6
+
+### Fixed
+
+- Give existing shortcuts that ignore modifiers priority. When Hyprland omits
+  binding flags, treat other bindings on the same key as possible conflicts
+  across modifier combinations.
+
 ## v0.7.5
 
 ### Fixed
