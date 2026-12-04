@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.2
+
+### Added
+
+- Document how to rebuild the bundled rounded-icon shader from source and verify
+  it byte for byte. [Build and checksum record](https://github.com/harryxu/omarchy-super-switcher/blob/v0.7.2/docs/rounded-icon-shader.md)
+
 ## v0.7.1
 
 ### Changed
