@@ -69,11 +69,18 @@ function parseModifierConfig(text) {
   return { apps: "super", workspaces: "alt" }
 }
 
-function bindingCommand(appModifier, workspaceModifier) {
-  // hl.unbind (used by o.rebind) removes a chord across ALL submaps in
-  // Hyprland 0.56. Register all global chords before their submap copies.
-  // Escape is registered once per compositor Lua state: unbinding it would
-  // also remove unrelated Escape shortcuts belonging to the user.
+function bindingOwners(bindings, modmask, key, submap) {
+  return bindings.filter(function(binding) {
+    return binding && binding.modmask === modmask && String(binding.key).toLowerCase() === key
+      && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
+  }).map(function(binding) {
+    // Only callback IDs from this compositor can match a retained handle.
+    var arg = String(binding.arg)
+    return JSON.stringify(binding.dispatcher === "__lua" && /^[0-9]+$/.test(arg) ? arg : "foreign")
+  }).join(", ")
+}
+
+function bindingCommand(appModifier, workspaceModifier, globalBindings) {
   var appKey = normalizeModifier(appModifier, "super")
   var workspaceKey = normalizeModifier(workspaceModifier, "alt")
   if (appKey === workspaceKey) {
@@ -82,39 +89,81 @@ function bindingCommand(appModifier, workspaceModifier) {
   }
   var appMod = appKey.toUpperCase()
   var wsMod = workspaceKey.toUpperCase()
+  var appMask = appKey === "super" ? 64 : 8
+  var wsMask = workspaceKey === "super" ? 64 : 8
   var shortcuts = [
-    [appMod + " + TAB", "App switcher next", 1, "apps"],
-    [appMod + " + SHIFT + TAB", "App switcher prev", -1, "apps"],
-    [appMod + " + grave", "Window switcher next", 1, "windows"],
-    [appMod + " + SHIFT + grave", "Window switcher prev", -1, "windows"],
-    [wsMod + " + TAB", "Workspace switcher next", 1, "workspaces"],
-    [wsMod + " + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces"]
+    [appMod + " + TAB", "App switcher next", 1, "apps", appMask, "tab"],
+    [appMod + " + SHIFT + TAB", "App switcher prev", -1, "apps", appMask | 1, "tab"],
+    [appMod + " + grave", "Window switcher next", 1, "windows", appMask, "grave"],
+    [appMod + " + SHIFT + grave", "Window switcher prev", -1, "windows", appMask | 1, "grave"],
+    [wsMod + " + TAB", "Workspace switcher next", 1, "workspaces", wsMask, "tab"],
+    [wsMod + " + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces", wsMask | 1, "tab"]
   ]
-  var nextChords = shortcuts.map(function(shortcut) {
-    return "[" + JSON.stringify(shortcut[0]) + "] = true"
+  var binds = shortcuts.map(function(shortcut) {
+    var globalOwners = globalBindings ? bindingOwners(globalBindings, shortcut[4], shortcut[5], "") : ""
+    var submapOwners = globalBindings ? bindingOwners(globalBindings, shortcut[4], shortcut[5], submapName) : ""
+    return `{
+      key = "${shortcut[0]}", description = "${shortcut[1]}",
+      global_occupants = { ${globalOwners} }, submap_occupants = { ${submapOwners} },
+      action = function() ${cycleCommand(shortcut[2], shortcut[3], true)} end
+    }`
   }).join(", ")
-  var unbindStale = "local prev_chords = _G.harryxu_super_switcher_chords or {} "
-    + "local next_chords = {" + nextChords + "} "
-    + "for chord in pairs(prev_chords) do "
-    + "if not next_chords[chord] then hl.unbind(chord) end end "
-    + "_G.harryxu_super_switcher_chords = next_chords "
-  var globals = shortcuts.map(function(shortcut) {
-    return "o.rebind(\"" + shortcut[0] + "\", \"" + shortcut[1] + "\", function() "
-      + cycleCommand(shortcut[2], shortcut[3], true) + " end) "
-  }).join("")
-  var submap = shortcuts.map(function(shortcut) {
-    return "hl.bind(\"" + shortcut[0] + "\", function() " + cycleCommand(shortcut[2], shortcut[3], true)
-      + " end, { description = \"" + shortcut[1] + "\" }) "
-  }).join("")
   // The submap suppresses Super+click window drags while the panel is open.
   // Escape resets it before calling IPC, even if the shell has crashed.
-  return trackShortcutCommand() + unbindStale + globals + "hl.define_submap(\"" + submapName + "\", function() " + submap
-    + "if not _G.harryxu_super_switcher_escape then "
-    + "hl.bind(\"Escape\", function() "
-    + "hl.dispatch(hl.dsp.submap(\"reset\")) "
-    + "hl.exec_cmd(\"omarchy-shell -q harryxu.super-switcher altTabCancel\") "
-    + "end, { ignore_mods = true, description = \"Cancel switcher\" }) "
-    + "_G.harryxu_super_switcher_escape = true end end)"
+  // Hyprland 0.56 removes every matching chord even through a handle's
+  // remove method. Toggle the individual bindings through their handles.
+  return trackShortcutCommand() + `
+    local switcher_binds = _G.harryxu_super_switcher_bindings
+      or { global = {}, submap = {}, submap_occupants = {} }
+    _G.harryxu_super_switcher_bindings = switcher_binds
+    local shortcuts = { ${binds} }
+    local function configure(installed, occupants)
+      local owned = {}
+      for _, binding in pairs(installed) do
+        if binding.arg then owned[binding.arg] = true end
+      end
+      local function available(key)
+        for _, arg in ipairs(occupants[key] or {}) do
+          if not owned[arg] then return false end
+        end
+        return true
+      end
+      local active = {}
+      for _, spec in ipairs(shortcuts) do
+        if available(spec.key) then
+          local id = spec.key .. " / " .. spec.description
+          local binding = installed[id]
+          if not binding or binding:is_enabled() == nil then
+            binding = hl.bind(spec.key, spec.action, { description = spec.description })
+            installed[id] = binding
+          else
+            binding:set_enabled(true)
+          end
+          active[id] = true
+        end
+      end
+      for id, binding in pairs(installed) do
+        if not active[id] then binding:set_enabled(false) end
+      end
+    end
+    ${globalBindings ? `
+      local global_occupants = {}
+      for _, spec in ipairs(shortcuts) do
+        global_occupants[spec.key] = spec.global_occupants
+        switcher_binds.submap_occupants[spec.key] = spec.submap_occupants
+      end
+      configure(switcher_binds.global, global_occupants)
+    ` : ""}
+    hl.define_submap("${submapName}", function()
+      configure(switcher_binds.submap, switcher_binds.submap_occupants)
+      if not switcher_binds.escape or switcher_binds.escape:is_enabled() == nil then
+        switcher_binds.escape = hl.bind("Escape", function()
+          hl.dispatch(hl.dsp.submap("reset"))
+          hl.exec_cmd("omarchy-shell -q harryxu.super-switcher altTabCancel")
+        end, { ignore_mods = true, description = "Cancel switcher" })
+      end
+    end)
+  `
 }
 
 function submapCommand(active, appModifier, workspaceModifier) {

@@ -726,16 +726,33 @@ Item {
   HyprlandProcess {
     id: registerBindings
     property bool pending: false
-    command: ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
-      + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier)]
     function request() {
-      if (running) pending = true
-      else running = true
+      if (running || listBindings.running) pending = true
+      else listBindings.running = true
     }
-    onExited: {
+    function runPending() {
       if (!pending) return
       pending = false
-      running = true
+      listBindings.running = true
+    }
+    onExited: runPending()
+  }
+
+  HyprlandProcess {
+    id: listBindings
+    command: ["hyprctl", "-j", "binds"]
+    stdout: StdioCollector { id: bindingList }
+    onExited: function(exitCode, exitStatus) {
+      if (registerBindings.pending || exitCode !== 0 || exitStatus !== 0) {
+        registerBindings.runPending()
+        return
+      }
+      var bindings
+      try { bindings = JSON.parse(bindingList.text) } catch (error) { return }
+      if (!Array.isArray(bindings)) return
+      registerBindings.command = ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
+        + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings)]
+      registerBindings.running = true
     }
   }
 
@@ -748,7 +765,7 @@ Item {
     onTriggered: {
       bindRetry.attempts++
       if (bindRetry.attempts > 8) bindRetry.stop()
-      else if (!registerBindings.running) registerBindings.request()
+      else if (!registerBindings.running && !listBindings.running) registerBindings.request()
     }
   }
 

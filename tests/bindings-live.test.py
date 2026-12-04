@@ -2,7 +2,8 @@
 """Verify runtime shortcuts survive the Hyprland reload used by theme changes.
 
 Run with this plugin enabled on an unlocked Hyprland desktop. The current
-theme is preserved; this invokes only its compositor-reload step.
+theme is preserved; this invokes only its compositor-reload step. Use the
+default switcher modifiers. Existing global shortcuts can occupy switcher keys.
 """
 import json
 import os
@@ -23,12 +24,23 @@ def bindings():
 
 def check_bindings():
     current = bindings()
-    return all(len([binding for binding in current
-                    if (binding['key'].upper(), binding['modmask']) == chord
-                    and binding.get('description') == description
-                    and binding.get('submap', '') == submap]) == 1
-               for submap in ('', SUBMAP)
-               for chord, description in EXPECTED.items()) and len(current) == 2 * len(EXPECTED)
+    for chord, description in EXPECTED.items():
+        chord_bindings = [binding for binding in current
+                          if (binding['key'].upper(), binding['modmask']) == chord]
+        occupied_globally = any(binding.get('submap', '') == '' or is_universal(binding)
+                                for binding in chord_bindings if binding.get('description') != description)
+        occupied_in_switcher = any(binding.get('submap', '') == SUBMAP or is_universal(binding)
+                                   for binding in chord_bindings if binding.get('description') != description)
+        for submap, occupied in (('', occupied_globally), (SUBMAP, occupied_in_switcher)):
+            installed = sum(binding.get('description') == description and binding.get('submap', '') == submap
+                            for binding in chord_bindings)
+            if installed != int(not occupied):
+                return False
+    return True
+
+
+def is_universal(binding):
+    return binding.get('submap_universal') in (True, 'true')
 
 
 def main():
@@ -44,7 +56,7 @@ def main():
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
             if check_bindings():
-                print(f'PASS reload {attempt + 1}: global/submap shortcuts restored without duplicates', flush=True)
+                print(f'PASS reload {attempt + 1}: free global/submap shortcuts restored without duplicates', flush=True)
                 break
             time.sleep(0.1)
         else:

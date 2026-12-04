@@ -33,9 +33,10 @@ source files.
   commit without mapping the panel or capturing previews. Keep physical
   modifier tracking for Alt/Win swaps and generation checks for stale IPC
   replies.
-- Register global bindings before their submap copies because Hyprland's
-  unbind operation can remove both. Keep the IPC target
-  `harryxu.super-switcher` distinct from the Hyprland submap
+- Read the current global bindings and skip occupied shortcuts. Change the
+  switcher's bindings using `set_enabled` on its retained handles. Both chord
+  removal and handle removal can affect unrelated bindings on Hyprland 0.56.
+  Keep the IPC target `harryxu.super-switcher` distinct from the Hyprland submap
   `harryxu-super-switcher`. Restore runtime bindings after compositor reload.
 
 ## Hyprland blur

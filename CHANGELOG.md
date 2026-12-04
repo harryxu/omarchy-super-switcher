@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.4
+
+### Fixed
+
+- Preserve existing Hyprland shortcuts during switcher setup and modifier
+  changes. The switcher skips occupied shortcuts and updates only its own
+  bindings.
+
 ## v0.7.3
 
 ### Fixed

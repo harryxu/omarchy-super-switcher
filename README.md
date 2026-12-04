@@ -14,9 +14,13 @@ and the `timeout` command from GNU coreutils.
 omarchy plugin add https://github.com/harryxu/omarchy-super-switcher.git --enable
 ```
 
-Enabling the plugin automatically takes over `Super + Tab`, `` Super + ` ``,
-`Alt + Tab`, and their Shift variants for the current Hyprland session.
-Installation requires no additional setup or edits to your Hyprland configuration files.
+The plugin registers `Super + Tab`, `` Super + ` ``, `Alt + Tab`, and their
+Shift variants when those shortcuts are free. Existing Omarchy and custom
+global bindings keep their keys. To use an occupied shortcut for the switcher,
+free it in your Hyprland configuration and reload Hyprland.
+
+Run `hyprctl reload` after upgrading from v0.7.3 or earlier to clear the old
+switcher bindings and restore bindings from your configuration.
 
 ## Keyboard and mouse
 
