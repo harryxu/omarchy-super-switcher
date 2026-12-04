@@ -364,16 +364,22 @@ Item {
   }
 
   function quitApp(id) {
-    // Q quits the selected application across workspaces, even when A limits
-    // the displayed list. Resolve live windows instead of stale HUD addresses.
-    var plan = SwitcherModel.quitPlan(Hyprland.toplevels.values || [], root.appEntries(), id)
+    var selected = panel.apps[panel.selectedIndex]
+    if (!selected || selected.id !== id || !selected.quitId) return
+    var windows = Hyprland.toplevels.values || []
+    var entries = root.appEntries()
+    var anchor = windows.find(function(window) { return window && window.address === selected.addresses[0] })
+    var quitId = selected.quitId
+    if (SwitcherModel.quitAppId(anchor, entries) !== quitId) { root.refreshApps(); return }
+    // Q uses the selected window's identity even when A limits the displayed list.
+    var plan = SwitcherModel.quitPlan(windows, entries, quitId)
     if (plan.dialog) { root.showQuitDialog(plan.dialog); return }
     if (!plan.windows.length) { root.refreshApps(); return }
     for (var i = 0; i < root.quitRequests.length; i++) {
-      if (root.quitRequests[i].id === id) return
+      if (root.quitRequests[i].id === quitId) return
     }
     root.quitRequests = root.quitRequests.concat([{
-      id: id, expires: Date.now() + 5000,
+      id: quitId, expires: Date.now() + 5000,
       addresses: plan.windows.map(function(window) { return window.address })
     }])
     for (var j = 0; j < plan.windows.length; j++) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.3
+
+### Fixed
+
+- Limit `Q` in the app switcher to windows with a matching reported app ID
+  or window class, so title matches cannot close unrelated windows.
+
 ## v0.7.2
 
 ### Added

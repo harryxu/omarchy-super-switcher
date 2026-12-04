@@ -17,7 +17,7 @@ function normalizeId(value) {
     return String(value || "").trim().replace(/\.desktop$/i, "")
 }
 
-function entryFor(rawId, entries) {
+function entryForId(rawId, entries) {
     var lower = normalizeId(rawId).toLowerCase()
     if (!lower) return null
     for (var i = 0; i < entries.length; i++) {
@@ -26,12 +26,19 @@ function entryFor(rawId, entries) {
     for (var j = 0; j < entries.length; j++) {
         if (String(entries[j].startupClass || "").toLowerCase() === lower) return entries[j]
     }
+    return null
+}
+
+function entryFor(rawId, entries) {
+    var entry = entryForId(rawId, entries)
+    if (entry) return entry
+    var lower = normalizeId(rawId).toLowerCase()
     // Generated browser web-app classes can contain their desktop-entry name.
     // Gate fuzzy names so a short web-app name cannot capture normal apps.
     if (/^(chrome|chromium|google-chrome)[-_.]/.test(lower) || /__-default(-\d+)?$/.test(lower)) {
-        for (var k = 0; k < entries.length; k++) {
-            var name = String(entries[k].name || "").toLowerCase()
-            if (name && lower.indexOf(name) !== -1) return entries[k]
+        for (var i = 0; i < entries.length; i++) {
+            var name = String(entries[i].name || "").toLowerCase()
+            if (name && lower.indexOf(name) !== -1) return entries[i]
         }
     }
     return null
@@ -62,10 +69,14 @@ function appFromEntry(entry) {
     return { id: normalizeId(entry.id), name: entry.name || entry.id, icon: entry.icon || "" }
 }
 
+function windowAppIds(window) {
+    var ipc = window.lastIpcObject || {}
+    return [window.wayland ? window.wayland.appId : "", ipc["class"], ipc.initialClass, ipc.appId]
+}
+
 function appForWindow(window, entries) {
     if (!window) return null
-    var ipc = window.lastIpcObject || {}
-    var ids = [window.wayland ? window.wayland.appId : "", ipc["class"], ipc.initialClass, ipc.appId]
+    var ids = windowAppIds(window)
     var fallback = ""
     for (var i = 0; i < ids.length; i++) {
         var id = normalizeId(ids[i])
@@ -75,6 +86,7 @@ function appForWindow(window, entries) {
         if (entry) return appFromEntry(entry)
     }
     if (fallback) return { id: fallback, name: fallback.replace(/[-_]+/g, " "), icon: "" }
+    var ipc = window.lastIpcObject || {}
     var titles = [ipc.initialTitle, window.wayland ? window.wayland.title : "", ipc.title, window.title]
     var fallbackTitle = ""
     for (var j = 0; j < titles.length; j++) {
@@ -99,6 +111,19 @@ function isSwitchableWindow(window) {
     return ipc.mapped !== false && (ipc.mapped === true || !!window.workspace || !!window.wayland)
 }
 
+function quitAppId(window, entries) {
+    if (!isSwitchableWindow(window)) return ""
+    // Join windows only by their reported app ID or class and exact desktop entry aliases.
+    var ids = windowAppIds(window)
+    for (var i = 0; i < ids.length; i++) {
+        var id = normalizeId(ids[i])
+        if (!id) continue
+        var entry = entryForId(ids[i], entries)
+        return (normalizeId(entry && entry.id) || id).toLowerCase()
+    }
+    return ""
+}
+
 function windowInWorkspace(window, workspaceId) {
     if (!window) return false
     var workspace = window.workspace || (window.lastIpcObject || {}).workspace
@@ -117,7 +142,7 @@ function buildApps(windows, entries, history, workspaceId) {
         var rank = (window.lastIpcObject || {}).focusHistoryID
         ordered.push({
             app: app,
-            address: window.address,
+            window: window,
             historyRank: index < 0 ? history.length : index,
             compositorRank: Number.isSafeInteger(rank) && rank >= 0 ? rank : Infinity,
         })
@@ -134,8 +159,14 @@ function buildApps(windows, entries, history, workspaceId) {
         for (var k = 0; k < apps.length; k++) {
             if (apps[k].id.toLowerCase() === item.app.id.toLowerCase()) { existing = k; break }
         }
-        if (existing >= 0) apps[existing].addresses.push(item.address)
-        else apps.push({ id: item.app.id, name: item.app.name, icon: item.app.icon, addresses: [item.address] })
+        if (existing >= 0) apps[existing].addresses.push(item.window.address)
+        else apps.push({
+            id: item.app.id,
+            name: item.app.name,
+            icon: item.app.icon,
+            addresses: [item.window.address],
+            quitId: quitAppId(item.window, entries),
+        })
     }
     return apps
 }
@@ -155,15 +186,12 @@ function buildWindows(windows, entries, appId) {
     return matches
 }
 
-function quitPlan(windows, entries, appId, originalAddresses) {
-    var id = normalizeId(appId).toLowerCase()
+function quitPlan(windows, entries, quitId, originalAddresses) {
     var matches = []
-    if (!id) return { windows: [], dialog: null }
+    if (!quitId) return { windows: [], dialog: null }
     for (var i = 0; i < windows.length; i++) {
         var window = windows[i]
-        if (!isSwitchableWindow(window)) continue
-        var app = appForWindow(window, entries)
-        if (app && app.id.toLowerCase() === id) matches.push(window)
+        if (quitAppId(window, entries) === quitId) matches.push(window)
     }
     // A modal may have a different app ID (for example, a file chooser).
     // Its exported parent still identifies the app that needs a response.
@@ -220,6 +248,7 @@ if (typeof module !== "undefined" && module.exports) {
         initialIndex: initialIndex,
         isSwitchableWindow: isSwitchableWindow,
         normalizeId: normalizeId,
+        quitAppId: quitAppId,
         quitPlan: quitPlan,
         selectionIndex: selectionIndex,
         touchWindow: touchWindow,

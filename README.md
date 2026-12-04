@@ -32,7 +32,7 @@ Installation requires no additional setup or edits to your Hyprland configuratio
 | `Left`/`Right` or hover | Move the selection |
 | `Enter` or click | Activate the selection |
 | `Escape` | Cancel |
-| `Q` in the app switcher | Ask the selected app to close all its windows across workspaces |
+| `Q` in the app switcher | Ask windows with the selected app's reported ID or class to close across workspaces |
 
 Keep Super or Alt/Option held after pressing the shortcut to browse. Release the
 modifier to activate your selection. A quick tap switches without opening the panel.
@@ -44,7 +44,9 @@ automatic movement so you can continue browsing with the modifier held.
 You can also hold `A` after the app switcher opens. Keep it held to switch to a
 window on the current workspace. Release `A` to see all apps again.
 
-If `Q` brings up a save dialog, the switcher closes and focuses it.
+Apps identified only by a window title can still be selected. `Q` is available
+when the selected window reports an app ID or window class. If `Q` brings up a
+save dialog, the switcher closes and focuses it.
 
 ## Screenshots
 
