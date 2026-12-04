@@ -1,11 +1,18 @@
 # Changelog
 
-## Unreleased
+## v0.7.7
 
 ### Changed
 
 - Automatically take over recognized stock Omarchy switcher shortcuts when
   the binding report shows no competing custom or submap binding.
+- Restore configured bindings by reloading Hyprland when a takeover is
+  released on disable or after a modifier change.
+
+### Fixed
+
+- Give custom physical-key bindings that ignore modifiers priority. Treat
+  unreported modifier flags conservatively when checking for conflicts.
 
 ## v0.7.6
 
