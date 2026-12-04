@@ -60,6 +60,7 @@ def stage(base, env):
     for file in PLUGIN.iterdir():
         if file.suffix in (".qml", ".js", ".qsb", ".md", ".json", ".frag") or file.name == "LICENSE":
             shutil.copy2(file, installed / file.name)
+    shutil.copytree(PLUGIN / "assets", installed / "assets")
     # The host owns the global default chords while the plugin still owns its internal submap.
     keys = installed / "SwitcherKeys.js"
     source = keys.read_text()
