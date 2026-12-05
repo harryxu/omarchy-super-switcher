@@ -638,9 +638,8 @@ test("an in-place update disables legacy callbacks without changing foreign bind
 })
 
 test("macOS configuration dispatches app and workspace switching when the plugin is enabled", () => {
-  const config = keys.macosShortcutConfig()
   assert.equal(lua(`
-    ${config}
+    dofile("preset-macos.lua")
     assert(not invoke("SUPER + TAB").ok, "The snippet yields when the plugin is disabled")
     ${keys.bindingCommand("alt", "alt", [], "owner")}
     invoke("SUPER + TAB")
@@ -658,11 +657,9 @@ test("macOS configuration dispatches app and workspace switching when the plugin
   ].join("\n"))
 })
 
-test("pasting the macOS configuration replaces the four Omarchy Tab shortcuts", () => {
-  const config = keys.macosShortcutConfig()
-  const lines = config.split("\n")
-  assert.match(lines[0], /^-- Paste this entire block/)
-  assert.equal(lines.slice(1).some(line => line.trimStart().startsWith("--")), false)
+test("the macOS output includes copy instructions and loads the installed preset", () => {
+  const include = keys.macosShortcutConfig()
+  assert.match(include, /^-- Paste both lines[^\n]*bindings\.lua[^\n]*hyprctl reload\.\ndofile\([^\n]*\)$/)
   assert.equal(lua(`
     local chords = {"SUPER + TAB", "SUPER + SHIFT + TAB", "ALT + TAB", "ALT + SHIFT + TAB"}
     local function stock() error("A stock binding was left in the preset") end
@@ -671,7 +668,20 @@ test("pasting the macOS configuration replaces the four Omarchy Tab shortcuts", 
     hl.bind("ALT + SHIFT + TAB", stock)
     hl.define_submap("custom", function() hl.bind("ALT + TAB", stock) end)
     local other = hl.bind("ALT + code:10", function() end)
-    ${config}
+    local loadPreset = dofile
+    local function applyPreset(configHome)
+      local os = { getenv = function(name)
+        if name == "XDG_CONFIG_HOME" then return configHome end
+        if name == "HOME" then return "/home/user" end
+      end }
+      local function dofile(path)
+        assert(path == (configHome or "/home/user/.config") .. "/omarchy/plugins/harryxu.super-switcher/preset-macos.lua")
+        loadPreset("preset-macos.lua")
+      end
+      ${include}
+    end
+    applyPreset(nil)
+    applyPreset("/home/user/custom config")
     for _, chord in ipairs(chords) do
       for _, scope in ipairs({"", "${keys.submapName}"}) do
         local preset = assert(findBinding(chord, scope))

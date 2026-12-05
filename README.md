@@ -147,15 +147,17 @@ omarchy-shell harryxu.super-switcher setShortcutModifiers alt alt
 omarchy-shell harryxu.super-switcher macosShortcutConfig
 ```
 
-The command prints Lua for `Super + Tab` and `Super + Shift + Tab` to switch
-apps, and `Alt + Tab` and `Alt + Shift + Tab` to switch
-workspaces. Copy the entire output to the end of `~/.config/hypr/bindings.lua`
-and run `hyprctl reload`. The pasted code removes the four matching Omarchy
-bindings before registering the preset. Hyprland also removes identical
+The command prints a usage comment and one Lua line that loads the installed
+[macOS preset](preset-macos.lua). Paste both lines at the end of
+`~/.config/hypr/bindings.lua` and run `hyprctl reload`.
+If you previously pasted the inline version of the preset, replace that block
+with both lines. The preset binds `Super + Tab` and `Super + Shift + Tab` to app
+switching, and `Alt + Tab` and `Alt + Shift + Tab` to workspace switching.
+
+The preset removes the four matching Omarchy bindings, including identical
 declarations in other submaps. If you declared one of these shortcuts with a
 different spelling or a physical keycode, adjust that declaration yourself.
-To restore the previous bindings, remove the entire pasted block and reload
-Hyprland.
+To restore the previous bindings, remove the preset line and reload Hyprland.
 
 ## Removal
 
@@ -163,8 +165,8 @@ Hyprland.
 omarchy plugin remove harryxu.super-switcher --yes
 ```
 
-Remove any optional preset lines you added to your Hyprland configuration
-and reload Hyprland to discard those bindings.
+If you enabled the macOS preset, remove its line from your Hyprland
+configuration and reload Hyprland before uninstalling the plugin.
 
 ## Acknowledgments
 

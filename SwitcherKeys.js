@@ -7,26 +7,18 @@ var holdThresholdMs = 60
 
 // Capture physical Alt/Win positions before the IPC handoff. Hyprland's keysym
 // query can use the global keymap and miss a per-device altwin:swap_alt_win mapping.
-function cycleCommand(step, mode, fromBinding, requireCtrl) {
-  var localScope = '(hl.is_key_down("a") or hl.is_key_down("A"))'
-  var capture = "local held = {} "
-    + "for _, code in ipairs({64, 108, 133, 134}) do "
-    + "if hl.is_key_down(code) then table.insert(held, code) end end "
-    + "local keycodes = #held > 0 and table.concat(held, \",\") or \"none\" "
+var captureShortcutModifiers = "local held = {} "
+  + "for _, code in ipairs({64, 108, 133, 134}) do "
+  + "if hl.is_key_down(code) then table.insert(held, code) end end "
+  + 'local keycodes = #held > 0 and table.concat(held, ",") or "none" '
+var localScope = '(hl.is_key_down("a") or hl.is_key_down("A"))'
+
+function cycleCommand(step, mode) {
   var direction = step < 0 ? "-1" : "1"
-  if (fromBinding) {
-    var shortcutMode = mode === "apps" ? localScope + ' and "localApps" or "apps"' : '"' + mode + '"'
-    return capture
-      + "shortcut.id = shortcut.id + 1 shortcut.key = shortcut.last_key shortcut.modifiers = held "
-      + "shortcut.require_ctrl = " + (requireCtrl ? "true" : "false") + " "
-      + "local mode = " + shortcutMode + " "
-      + 'hl.dispatch(hl.dsp.event("harryxu.super-switcher press ' + direction
-      + ' " .. keycodes .. " " .. mode .. " " .. shortcut.id))'
-  }
   var method = mode === "workspaces" ? '"workspaceCycleHeld"'
     : mode === "windows" ? '"windowCycleHeld"'
     : localScope + ' and "localCycleHeld" or "cycleHeld"'
-  return capture
+  return captureShortcutModifiers
     + "local method = " + method + " "
     + 'hl.exec_cmd("omarchy-shell -q harryxu.super-switcher " .. method .. " ' + direction + ' " .. keycodes)'
 }
@@ -36,6 +28,12 @@ function trackShortcutCommand() {
   // code so repeat survives a layout or modifier mapping different from the default.
   return "local shortcut = _G.harryxu_super_switcher_shortcut "
     + "if not shortcut then shortcut = { id = 0 } _G.harryxu_super_switcher_shortcut = shortcut end "
+    + "shortcut.press = function(direction, mode, requireCtrl) "
+    + captureShortcutModifiers
+    + "shortcut.id = shortcut.id + 1 shortcut.key = shortcut.last_key shortcut.modifiers = held "
+    + "shortcut.require_ctrl = requireCtrl "
+    + 'if mode == "apps" and ' + localScope + ' then mode = "localApps" end '
+    + 'hl.dispatch(hl.dsp.event("harryxu.super-switcher press " .. direction .. " " .. keycodes .. " " .. mode .. " " .. shortcut.id)) end '
     + "shortcut.is_held = function(released) "
     + "if not shortcut.key or shortcut.key == released or not hl.is_key_down(shortcut.key) then return false end "
     + 'if shortcut.require_ctrl and not ((released ~= 37 and hl.is_key_down("Control_L")) '
@@ -219,7 +217,7 @@ function bindingCommand(appModifier, workspaceModifier, bindings, owner, scan) {
       chord = "${spec.chord}", description = "${spec.description}",
       global = ${bindingChecks(bindings, spec, "")},
       submap = ${bindingChecks(bindings, spec, submapName)},
-      action = function() ${cycleCommand(spec.step, spec.mode, true, (spec.mask & 4) !== 0)} end
+      action = function() shortcut.press(${spec.step}, "${spec.mode}", ${(spec.mask & 4) !== 0}) end
     }`
   }).join(", ")
   return currentScan + trackShortcutCommand() + bindingStateCommand + `
@@ -309,29 +307,9 @@ function submapCommand(active) {
 }
 
 function macosShortcutConfig() {
-  var specs = [
-    { chord: "SUPER + TAB", description: "App switcher next", step: 1, mode: "apps" },
-    { chord: "SUPER + SHIFT + TAB", description: "App switcher prev", step: -1, mode: "apps" },
-    { chord: "ALT + TAB", description: "Workspace switcher next", step: 1, mode: "workspaces" },
-    { chord: "ALT + SHIFT + TAB", description: "Workspace switcher prev", step: -1, mode: "workspaces" }
-  ]
-  var output = ["-- Paste this entire block at the end of ~/.config/hypr/bindings.lua and run hyprctl reload."]
-  specs.forEach(function(spec) {
-    output.push("", `do
-  hl.unbind("${spec.chord}")
-  local function add_binding()
-    hl.bind("${spec.chord}", function()
-      local state, shortcut = _G.harryxu_super_switcher_bindings, _G.harryxu_super_switcher_shortcut
-      if not state or not state.owner or not shortcut then return { ok = false } end
-      ${cycleCommand(spec.step, spec.mode, true)}
-      return { ok = true }
-    end, { auto_consuming = true, description = "${spec.description} (macOS preset)" })
-  end
-  add_binding()
-  hl.define_submap("${submapName}", add_binding)
-end`)
-  })
-  return output.join("\n")
+  return "-- Paste both lines at the end of ~/.config/hypr/bindings.lua and run hyprctl reload.\n"
+    + 'dofile((os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config")'
+    + ' .. "/omarchy/plugins/harryxu.super-switcher/preset-macos.lua")'
 }
 
 function parseHeldKeys(value) {

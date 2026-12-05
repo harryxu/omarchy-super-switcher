@@ -49,8 +49,10 @@ The terminal command uses the existing switcher IPC target.
 omarchy-shell harryxu.super-switcher macosShortcutConfig
 ```
 
-The command is read-only. It prints executable Lua the user can review and
-paste at the end of `~/.config/hypr/bindings.lua`.
+The command is read-only. It prints a usage comment and one Lua line for the
+user to paste at the end of `~/.config/hypr/bindings.lua`. The Lua line loads
+`preset-macos.lua` from the installed plugin directory, using `XDG_CONFIG_HOME`
+when set.
 
 | Mode | Forward | Reverse |
 | --- | --- | --- |
@@ -59,12 +61,12 @@ paste at the end of `~/.config/hypr/bindings.lua`.
 
 The app switcher continues to use `Alt+1` and `Alt+Shift+1` by default.
 
-The pasted Lua removes the four Omarchy binding declarations before adding
+The preset file removes the four Omarchy binding declarations before adding
 the preset. Hyprland also removes identical declarations in other submaps.
 Physical keycodes and alternate spellings require a separate manual adjustment.
-The user applies or undoes the preset by adding or removing the entire block
-and reloading Hyprland. The block remains in the user's configuration after
-plugin disablement or removal.
+The user applies or undoes the preset by adding or removing the line and
+reloading Hyprland. Plugin updates also update the referenced preset file, so
+the user removes the line before uninstalling the plugin.
 [Omarchy custom bindings](https://omarchy.org/manual/hotkeys/#how-hotkeys-are-laid-out)
 
 ## Shortcut modifier commands

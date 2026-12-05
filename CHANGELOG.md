@@ -5,8 +5,8 @@
 - Use `Alt+1` for app switching, `Alt+grave` for window switching, and
   `Ctrl+Alt+Left/Right` for workspace switching when those shortcuts are free.
 - Give existing bindings priority throughout registration and modifier changes.
-- Print a copyable Lua block that replaces Omarchy's Tab bindings with the
-  optional macOS-style app and workspace shortcuts when pasted and loaded.
+- Print copy instructions and one Lua line that loads the optional macOS-style
+  app and workspace shortcuts from the installed plugin.
 
 ## v0.7.7
 
