@@ -125,14 +125,20 @@ function bindingOwner(binding) {
   return JSON.stringify(binding.dispatcher === "__lua" && /^[0-9]+$/.test(arg) ? arg : "foreign")
 }
 
+function physicalBindingCode(binding) {
+  if (binding.mouse || binding.catch_all) return null
+  var code = Number.isSafeInteger(binding.keycode) && binding.keycode > 0 ? binding.keycode : physicalKeycode(binding.key)
+  // An empty report can hide a physical bind without identifying its key.
+  return !code && binding.key ? null : code
+}
+
 function keycodeOccupants(bindings, submap) {
   return [8, 9, 64, 65].map(function(mask) {
     var codes = new Map()
     bindings.forEach(function(binding) {
-      if (!bindingApplies(binding, mask, submap) || binding.mouse || binding.catch_all) return
-      var code = Number.isSafeInteger(binding.keycode) && binding.keycode > 0 ? binding.keycode : physicalKeycode(binding.key)
-      // An opaque physical bind must also take precedence if the report lost its code.
-      if (!code && binding.key) return
+      if (!bindingApplies(binding, mask, submap)) return
+      var code = physicalBindingCode(binding)
+      if (code === null) return
       if (!codes.has(code)) codes.set(code, new Set())
       codes.get(code).add(bindingOwner(binding))
     })
@@ -192,12 +198,12 @@ function knownStockBinding(binding) {
 }
 
 function stockTakeover(bindings, mask, key, chord) {
-  var keycode = key === "tab" ? "code:23" : "code:49"
+  var keycode = key === "tab" ? 23 : 49
   var matches = bindings.filter(function(binding) {
     if (!binding) return false
     var name = bindingKey(binding)
     return binding.modmask === mask
-      && (name === key || name === keycode || (key === "grave" && name === "quoteleft"))
+      && (name === key || name === "code:" + keycode || (key === "grave" && name === "quoteleft"))
   })
   if (!matches.length || matches.some(function(binding) { return !knownStockBinding(binding) })) return null
 
@@ -213,7 +219,10 @@ function stockTakeover(bindings, mask, key, chord) {
   var replacement = name === "code:49" ? chord.replace(/grave$/, name) : chord
   var remaining = bindings.filter(function(binding) { return matches.indexOf(binding) < 0 })
   if (bindingOwners(remaining, mask, key, "") || remaining.some(function(binding) {
-    return bindingApplies(binding, mask, "") && bindingKey(binding) === keycode
+    if (!bindingApplies(binding, mask, "")) return false
+    var code = physicalBindingCode(binding)
+    // Keep the original shortcut if the replacement would yield on keypress.
+    return code === 0 || code === keycode
   })) return null
   return { chord: replacement, removed: matches, remaining: remaining }
 }

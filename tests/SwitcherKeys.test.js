@@ -546,9 +546,13 @@ test("a fresh stock shortcut is replaced only in the global submap", () => {
   occupied({...stock, submap: "user", arg: "3"}, "the same chord in another submap")
   occupied({...stock, arg: "3", description: "Custom event"}, "custom shortcut")
   occupied({key: "", keycode: 23, submap: "", modmask: 4, ignore_mods: true}, "physical conflict")
+  occupied({key: "", keycode: 0, submap: "", modmask: 64}, "an unidentified physical conflict")
+  occupied({key: "", keycode: 0, submap: "user", modmask: 0, submap_universal: "true"},
+    "an unidentified universal physical conflict with missing flags")
   occupied({key: "TAB", submap: "", modmask: 4}, "ambiguous modifier behavior")
 
-  const command = keys.bindingCommand("super", "alt", [stock, otherStock], "test", "scan")
+  const unrelated = {key: "", keycode: 0, submap: "user", modmask: 64}
+  const command = keys.bindingCommand("super", "alt", [stock, otherStock, unrelated], "test", "scan")
   assert.equal(lua(`
     local original = hl.bind("SUPER + TAB", function() error("stock fired") end)
     local other = hl.bind("SUPER + CTRL + TAB", function() end)
