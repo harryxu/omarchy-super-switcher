@@ -14,45 +14,46 @@ and the `timeout` command from GNU coreutils.
 omarchy plugin add https://github.com/harryxu/omarchy-super-switcher.git --enable
 ```
 
-Enabling the plugin registers `Super + Tab`, `` Super + ` ``, `Alt + Tab`,
-and their Shift variants. It takes over the matching stock Omarchy actions
-when the binding report identifies the complete default group in the
-global submap. A matching custom binding or a matching binding in another
-submap causes the switcher to leave that shortcut alone.
+Enabling the plugin registers each available default shortcut at runtime.
+Existing bindings take priority, including when Hyprland's report leaves an
+overlap uncertain. The plugin manages its own bindings through their handles.
 
-The takeover is applied at runtime. When the plugin is disabled or its
-modifiers change, it reloads Hyprland if it replaced any defaults so the
-configured actions can be restored.
+Hyprland 0.56 omits `ignore_mods` from its binding report. Existing bindings
+on the same key with different modifiers can therefore block the defaults.
+On stock Omarchy 4.5.0 with Hyprland 0.56, this affects the `1`, grave, and
+arrow shortcuts. Use a Hyprland version that reports modifier flags, or
+configure switcher shortcuts in your Hyprland configuration.
 
-Hyprland 0.56 omits `ignore_mods` from its binding report. On that version,
-a custom binding on the same key can take priority across modifier
-combinations.
-
-Run `hyprctl reload` after upgrading from v0.7.3 or earlier to clear the old
-switcher bindings and restore bindings from your configuration.
+If an earlier version replaced any Omarchy shortcuts, run `hyprctl reload`
+once after upgrading to restore bindings from your configuration.
 
 ## Keyboard and mouse
 
 | Shortcut | Action |
 | --- | --- |
-| `Super + Tab` | Next app |
-| `Super + Shift + Tab` | Previous app |
-| `` Super + ` `` | Next window of the focused app |
-| `` Super + Shift + ` `` | Previous window of the focused app |
-| Hold `A` with `Super + Tab` or `Super + Shift + Tab` | Show only apps with windows on the current workspace |
-| `Alt/Option + Tab` | Next workspace |
-| `Alt/Option + Shift + Tab` | Previous workspace |
+| `Alt + 1` | Next app |
+| `Alt + Shift + 1` | Previous app |
+| `` Alt + ` `` | Next window of the focused app |
+| `` Alt + Shift + ` `` | Previous window of the focused app |
+| Hold `A` with `Alt + 1` or `Alt + Shift + 1` | Show only apps with windows on the current workspace |
+| `Ctrl + Alt + →` | Next workspace |
+| `Ctrl + Alt + ←` | Previous workspace |
 | `Left`/`Right` or hover | Move the selection |
 | `Enter` or click | Activate the selection |
 | `Escape` | Cancel |
 | `Q` in the app switcher | Ask windows with the selected app's reported ID or class to close across workspaces |
 
-Keep Super or Alt/Option held after pressing the shortcut to browse. Release the
-modifier to activate your selection. A quick tap switches without opening the panel.
+The app shortcut uses `1` on the main number row. When the switcher's global
+shortcuts are active, `Alt + 1` takes priority over tab or window navigation in
+Ghostty and Tmux, and `Ctrl + Alt + ←/→` takes priority over Ghostty split navigation.
 
-Hold the full shortcut to advance automatically to the last entry. Holding the
-Shift variant moves back to the first entry. Releasing Tab or the grave key stops
-automatic movement so you can continue browsing with the modifier held.
+Keep Alt/Option held after pressing a shortcut to browse. Release Alt to
+activate your selection. If you change the base modifier to Super, hold and
+release Super instead. A quick tap switches without opening the panel.
+
+Hold the full shortcut to repeat the selection in that direction. Release the
+trigger key to stop repeating while keeping the switcher open. Releasing Ctrl
+also stops repeating for the workspace arrow shortcuts.
 
 You can also hold `A` after the app switcher opens. Keep it held to switch to a
 window on the current workspace. Release `A` to see all apps again.
@@ -127,24 +128,41 @@ omarchy-shell harryxu.super-switcher setWorkspacePreviewMode static
 
 ### Shortcut modifier settings
 
-Apps and windows use `Super` by default, and workspaces use `Alt/Option`.
-You can swap the two base modifiers while keeping `Tab`, `` ` ``, `Shift`, and
-`A` unchanged:
+The first value controls app and window shortcuts. The second controls the
+workspace base modifier, which is combined with `Ctrl`. A new installation
+reports `alt ctrl+alt`. The setter accepts `alt` or `super` for each value and
+checks every resulting shortcut for conflicts. Existing saved preferences
+retain their base modifiers on the new trigger keys.
 
 ```bash
 omarchy-shell harryxu.super-switcher shortcutModifiers
 omarchy-shell harryxu.super-switcher setShortcutModifiers alt super
-omarchy-shell harryxu.super-switcher setShortcutModifiers super alt
+omarchy-shell harryxu.super-switcher setShortcutModifiers alt alt
 ```
+
+### Optional macOS shortcuts
+
+```bash
+omarchy-shell harryxu.super-switcher macosShortcutConfig
+```
+
+The command prints Lua for `Super + Tab` and `Super + Shift + Tab` to switch
+windows of the focused app, and `Alt + Tab` and `Alt + Shift + Tab` to switch
+workspaces. If the command reports that it is refreshing the binding list,
+run it again for a recent report. Occupied and uncertain shortcuts appear as
+commented-out declarations. Resolve the listed conflicts before enabling
+those lines. Review the output, copy it to `~/.config/hypr/bindings.lua`, and
+run `hyprctl reload`. To undo the preset, remove the added lines, reverse any
+edits you made to resolve conflicts, and reload Hyprland.
 
 ## Removal
 
 ```bash
 omarchy plugin remove harryxu.super-switcher --yes
-hyprctl reload
 ```
 
-Reloading Hyprland restores the bindings from your configuration.
+Remove any optional preset lines you added to your Hyprland configuration
+and reload Hyprland to discard those bindings.
 
 ## Acknowledgments
 

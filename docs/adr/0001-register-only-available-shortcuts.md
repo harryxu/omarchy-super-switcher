@@ -1,8 +1,7 @@
 # Register only available shortcuts by default
 
-This decision describes a future version of Super Switcher. Standard enablement
-will register the switcher's **default shortcuts** where they are available.
-The optional **macOS preset** will produce user-managed configuration. This
+Standard enablement registers the switcher's **default shortcuts** where they
+are available. The optional **macOS preset** produces user-managed configuration. This
 keeps the switcher usable after standard installation while giving existing
 bindings priority. Hyprland 0.56 can remove a chord across submaps, and its
 binding report can omit the information needed to distinguish defaults from
@@ -13,7 +12,7 @@ custom bindings. [Glossary](../../GLOSSARY.md#shortcuts) · [Marketplace review]
 | Mode | Forward | Reverse | Status |
 | --- | --- | --- | --- |
 | App switcher | `Alt+1` | `Alt+Shift+1` | Decided. Use `1` on the main number row. |
-| Focused app's window switcher | `Alt+grave` | `Alt+Shift+grave` | Candidate. On a US keyboard, `grave` is the key above `Tab`. |
+| Focused app's window switcher | `Alt+grave` | `Alt+Shift+grave` | On a US keyboard, `grave` is the key above `Tab`. |
 | Workspace switcher | `Ctrl+Alt+→` | `Ctrl+Alt+←` | Decided. Right goes to the next workspace. Left goes to the previous workspace. |
 
 Choose app and window defaults that can be reached with the left hand on a
@@ -36,13 +35,15 @@ priority over these application shortcuts when active.
   availability after a compositor reload. Disable the plugin's handles on
   teardown.
 - Keep quick taps, modifier-release activation, and the app switcher's `A`
-  workspace filter. A standard `omarchy plugin add … --enable` install must
-  make all three modes usable on a stock configuration once their defaults are
-  finalized. [Marketplace installation guidance](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/AGENTS.md#catalog-and-submission-safety)
+  workspace filter. Standard enablement registers all three modes when the
+  compositor report can establish that the default chords are available.
+  With stock Omarchy 4.5.0 and Hyprland 0.56, stock bindings on the same keys
+  with other modifier masks can block these defaults. The plugin treats the
+  missing `ignore_mods` flags as unknown. [Marketplace installation guidance](https://github.com/omacom/omarchy-plugin-marketplace/blob/main/AGENTS.md#catalog-and-submission-safety)
 
 ## macOS preset command
 
-The proposed terminal command uses the existing switcher IPC target.
+The terminal command uses the existing switcher IPC target.
 
 ```sh
 omarchy-shell harryxu.super-switcher macosShortcutConfig
@@ -74,8 +75,9 @@ Keep `omarchy-shell harryxu.super-switcher shortcutModifiers` as the read-only
 query for the switcher's configured modifiers. The existing
 `setShortcutModifiers` method applies user-requested modifier changes through
 the same availability checks and plugin-owned handles as default registration.
-Migration of previously saved modifier preferences will be defined when the
-new defaults are implemented.
+Preserve the stored base modifiers for app and window shortcuts and for
+workspace shortcuts. Workspace chords always include Ctrl. A fresh install
+reports `alt ctrl+alt`.
 
 If Marketplace review requires modifier changes to be user-managed, keep the
 command entry point and have `setShortcutModifiers` print the corresponding

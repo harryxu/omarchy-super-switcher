@@ -12,9 +12,9 @@ from pathlib import Path
 import subprocess
 import time
 
-EXPECTED = {('TAB', 64): 'App switcher next', ('TAB', 65): 'App switcher prev',
-            ('GRAVE', 64): 'Window switcher next', ('GRAVE', 65): 'Window switcher prev',
-            ('TAB', 8): 'Workspace switcher next', ('TAB', 9): 'Workspace switcher prev'}
+EXPECTED = {('CODE:10', 8): 'App switcher next', ('CODE:10', 9): 'App switcher prev',
+            ('GRAVE', 8): 'Window switcher next', ('GRAVE', 9): 'Window switcher prev',
+            ('RIGHT', 12): 'Workspace switcher next', ('LEFT', 12): 'Workspace switcher prev'}
 SUBMAP = 'harryxu-super-switcher'
 SWITCHER_KEYS = Path(__file__).resolve().parents[1] / 'SwitcherKeys.js'
 
@@ -36,11 +36,9 @@ def switcher_shortcuts():
     shortcuts = Counter()
     for binding in bindings():
         key = binding['key'].upper()
-        if key == 'CODE:49':
-            key = 'GRAVE'
-        elif not key:
-            key = {23: 'TAB', 49: 'GRAVE'}.get(binding['keycode'])
-        elif key == 'QUOTELEFT':
+        if not key and binding['keycode']:
+            key = f"CODE:{binding['keycode']}"
+        if key in ('CODE:49', 'QUOTELEFT'):
             key = 'GRAVE'
         scope = binding['submap']
         description = EXPECTED.get((key, binding['modmask']))

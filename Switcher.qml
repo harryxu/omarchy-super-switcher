@@ -29,9 +29,12 @@ Item {
   property string workspacePreviewMode: "static"
   property string backgroundMode: "system"
   property int borderWidth: -1
-  property string appModifier: "super"
+  property string appModifier: "alt"
   property string workspaceModifier: "alt"
   readonly property string bindingOwner: Date.now().toString(16) + Math.random().toString(16).slice(2)
+  property var lastBindingSnapshot: null
+  property double bindingSnapshotTime: 0
+  property int bindingSnapshotEpoch: 0
 
   FileView {
     id: previewModeFile
@@ -55,7 +58,7 @@ Item {
       var parsed = SwitcherKeys.parseModifierConfig(text())
       root.applyShortcutModifiers(parsed.apps, parsed.workspaces)
     }
-    onLoadFailed: root.applyShortcutModifiers("super", "alt")
+    onLoadFailed: root.applyShortcutModifiers("alt", "alt")
   }
 
   FileView {
@@ -110,7 +113,7 @@ Item {
     if (submapControl.running) return
     submapControl.entering = panel.showRequested
     submapControl.generation = panel.releaseGeneration
-    var command = SwitcherKeys.submapCommand(panel.showRequested, root.appModifier, root.workspaceModifier)
+    var command = SwitcherKeys.submapCommand(panel.showRequested)
     // Read the current options as part of entering the submap, including changes made since a reload.
     submapControl.readingBlur = panel.showRequested && root.backgroundMode !== "translucent"
     submapControl.command = submapControl.readingBlur
@@ -499,12 +502,12 @@ Item {
       root.borderWidth = parsed
       return value
     }
-    function shortcutModifiers(): string { return root.appModifier + " " + root.workspaceModifier }
+    function shortcutModifiers(): string { return root.appModifier + " ctrl+" + root.workspaceModifier }
     function setShortcutModifiers(apps: string, workspaces: string): string {
       var nextApps = SwitcherKeys.normalizeModifier(apps, "")
-      var nextWorkspaces = SwitcherKeys.normalizeModifier(workspaces, "")
-      if (!nextApps || !nextWorkspaces || nextApps === nextWorkspaces)
-        return "Expected distinct modifiers: super alt or alt super."
+      var nextWorkspaces = SwitcherKeys.normalizeWorkspaceModifier(workspaces)
+      if (!nextApps || !nextWorkspaces)
+        return "Expected alt or super for each mode. Workspace shortcuts also use Ctrl."
       var value = nextApps + " " + nextWorkspaces
       shortcutModifiersFile.setText(value + "\n")
       shortcutModifiersFile.reload()
@@ -512,7 +515,14 @@ Item {
       if (!shortcutModifiersFile.loaded || shortcutModifiersFile.text().trim() !== value)
         return "Could not save shortcut modifiers."
       root.applyShortcutModifiers(nextApps, nextWorkspaces)
-      return value
+      return shortcutModifiers()
+    }
+    function macosShortcutConfig(): string {
+      // IPC returns synchronously. A stale report can only produce commented
+      // templates. Refresh it without invoking the registration process.
+      var recent = Date.now() - root.bindingSnapshotTime < 5000
+      if (!presetBindingList.running) presetBindingList.running = true
+      return SwitcherKeys.macosShortcutConfig(root.lastBindingSnapshot, recent)
     }
     // All switchers share this IPC command, including during the hold delay.
     function altTabCancel(): void { panel.cancel() }
@@ -543,6 +553,9 @@ Item {
         // restoring them, rather than leave a visible panel with drag enabled.
         panel.cancel()
         root.clearSwitchFocus()
+        root.bindingSnapshotEpoch++
+        root.lastBindingSnapshot = null
+        root.bindingSnapshotTime = 0
         Qt.callLater(root.restoreRuntimeConfig)
       } else if (String(event.name) === "submap"
                  && String(event.data) !== SwitcherKeys.submapName
@@ -756,9 +769,31 @@ Item {
       }
       var bindings = SwitcherKeys.parseBindingSnapshot(bindingList.text)
       if (!bindings) return
+      root.lastBindingSnapshot = bindings
+      root.bindingSnapshotTime = Date.now()
       registerBindings.command = ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
         + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings, root.bindingOwner, scan)]
       registerBindings.running = true
+    }
+  }
+
+  HyprlandProcess {
+    id: presetBindingList
+    property double startedAt: 0
+    property int epoch: 0
+    command: ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand()]
+    onStarted: {
+      startedAt = Date.now()
+      epoch = root.bindingSnapshotEpoch
+    }
+    stdout: StdioCollector { id: presetReport }
+    onExited: function(exitCode, exitStatus) {
+      if (exitCode !== 0 || exitStatus !== 0 || epoch !== root.bindingSnapshotEpoch
+          || startedAt < root.bindingSnapshotTime) return
+      var bindings = SwitcherKeys.parseBindingSnapshot(presetReport.text)
+      if (!bindings) return
+      root.lastBindingSnapshot = bindings
+      root.bindingSnapshotTime = startedAt
     }
   }
 

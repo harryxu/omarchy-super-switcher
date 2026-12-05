@@ -663,6 +663,11 @@ PanelWindow {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
           root.activateSelected(); event.accepted = true; return
         }
+        if (root.workspaceMode && (event.modifiers & Qt.ControlModifier)
+            && (event.modifiers & (Qt.AltModifier | Qt.MetaModifier))) {
+          // Modified workspace arrows are handled by compositor bindings.
+          return
+        }
         if (event.key === Qt.Key_Left) {
           root.prev(); event.accepted = true; return
         }

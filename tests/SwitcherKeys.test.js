@@ -64,9 +64,11 @@ local listeners = {}
 local keyQueries = 0
 hl = {
   is_key_down = function(code)
-    assert(type(code) == "number" or code == "a" or code == "A",
+    assert(type(code) == "number" or code == "a" or code == "A"
+      or code == "Control_L" or code == "Control_R",
       "Modifier keys must use physical codes to preserve per-device mappings")
     keyQueries = keyQueries + 1
+    if code == "Control_L" then code = 37 elseif code == "Control_R" then code = 105 end
     return down[code] == true
   end,
   exec_cmd = function(command) print(command) end,
@@ -125,14 +127,17 @@ local function keyEvent(code, event)
   for callback in pairs(listeners) do callback(code, now, event) end
   down[code] = event == 1 or nil
 end
-local function invoke(chord, submap, code)
+local function findBinding(chord, submap)
   for _, binding in ipairs(bindings) do
-    if binding.enabled and binding.chord == chord and binding.submap == (submap or "") then
-      keyEvent(code or (chord:find("grave") and 49 or 23), 1)
-      return binding.callback()
-    end
+    if binding.enabled and binding.chord == chord and binding.submap == (submap or "") then return binding end
   end
-  error("Missing binding: " .. chord)
+end
+local function invoke(chord, submap, code)
+  local binding = assert(findBinding(chord, submap), "Missing binding: " .. chord)
+  local name = chord:match("[^ ]+$")
+  local codes = { grave = 49, TAB = 23, LEFT = 113, RIGHT = 114, ["code:10"] = 10 }
+  keyEvent(code or codes[name] or 9, 1)
+  return binding.callback()
 end
 local function release(code)
   keyEvent(code, 0)
@@ -153,9 +158,9 @@ end
   }).trim()
 }
 
-for (const [label, code] of [["left Super", 133], ["right Super", 134], ["swapped left Alt", 64], ["swapped right Alt", 108]]) {
+for (const [label, code] of [["left Alt", 64], ["right Alt", 108], ["swapped left Win", 133], ["swapped right Win", 134]]) {
   test(`${label}: shortcut stays open while held and accepts after release`, () => {
-    const dispatch = lua(bindingCommand(), [code, 23], "SUPER + TAB")
+    const dispatch = lua(bindingCommand(), [code], "ALT + code:10")
     assert.equal(dispatch, `harryxu.super-switcher press 1 ${code} apps 1`)
     const held = keys.parseHeldKeys(dispatch.split(" ").at(-3))
     assert.equal(lua(keys.releaseCommand(held, 9), [code]), "")
@@ -164,8 +169,8 @@ for (const [label, code] of [["left Super", 133], ["right Super", 134], ["swappe
   })
 }
 
-test("reverse switching ignores Shift, and unrelated Alt cannot prolong the session", () => {
-  const dispatch = lua(bindingCommand(), [64, 50, 23], "SUPER + SHIFT + TAB")
+test("reverse switching ignores Shift and modifiers pressed after activation", () => {
+  const dispatch = lua(bindingCommand(), [64, 50], "ALT + SHIFT + code:10")
   assert.equal(dispatch, "harryxu.super-switcher press -1 64 apps 1")
   const held = keys.parseHeldKeys("64")
   assert.equal(lua(keys.releaseCommand(held, 10), [64, 50, 133]), "")
@@ -182,9 +187,9 @@ test("both held Super positions must be released", () => {
 test("holding A scopes application shortcuts in both directions and submaps", () => {
   for (const a of ["a", "A"]) {
     for (const modifier of [64, 108, 133, 134]) {
-      for (const [chord, step] of [["SUPER + TAB", 1], ["SUPER + SHIFT + TAB", -1]]) {
+      for (const [chord, step] of [["ALT + code:10", 1], ["ALT + SHIFT + code:10", -1]]) {
         for (const submap of ["", keys.submapName]) {
-          assert.equal(lua(`${bindingCommand()} invoke("${chord}", "${submap}")`, [modifier, a, 23]),
+          assert.equal(lua(`${bindingCommand()} invoke("${chord}", "${submap}")`, [modifier, a]),
             `harryxu.super-switcher press ${step} ${modifier} localApps 1`)
         }
       }
@@ -192,7 +197,7 @@ test("holding A scopes application shortcuts in both directions and submaps", ()
   }
 })
 
-test("A does not change Alt+Tab workspace switching", () => {
+test("A does not change workspace switching", () => {
   assert.equal(lua(keys.cycleCommand(1, "workspaces"), [64, "a"]),
     "omarchy-shell -q harryxu.super-switcher workspaceCycleHeld 1 64")
 })
@@ -320,12 +325,12 @@ test("startup retries keep switcher bindings without duplicating Escape or remov
       end
     end
     for _, map in ipairs({"", "${keys.submapName}"}) do
-      assert(counts[map .. ":SUPER + TAB"] == 1)
-      assert(counts[map .. ":SUPER + SHIFT + TAB"] == 1)
-      assert(counts[map .. ":SUPER + grave"] == 1)
-      assert(counts[map .. ":SUPER + SHIFT + grave"] == 1)
-      assert(counts[map .. ":ALT + TAB"] == 1)
-      assert(counts[map .. ":ALT + SHIFT + TAB"] == 1)
+      assert(counts[map .. ":ALT + code:10"] == 1)
+      assert(counts[map .. ":ALT + SHIFT + code:10"] == 1)
+      assert(counts[map .. ":ALT + grave"] == 1)
+      assert(counts[map .. ":ALT + SHIFT + grave"] == 1)
+      assert(counts[map .. ":CTRL + ALT + RIGHT"] == 1)
+      assert(counts[map .. ":CTRL + ALT + LEFT"] == 1)
     end
     assert(counts[":Escape"] == 1 and counts["user-mode:Escape"] == 1)
     assert(counts["${keys.submapName}:Escape"] == 1)
@@ -333,7 +338,7 @@ test("startup retries keep switcher bindings without duplicating Escape or remov
 })
 
 test("window shortcuts cycle in both submaps and ignore the app scope key", () => {
-  for (const [chord, step] of [["SUPER + grave", 1], ["SUPER + SHIFT + grave", -1]]) {
+  for (const [chord, step] of [["ALT + grave", 1], ["ALT + SHIFT + grave", -1]]) {
     for (const submap of ["", keys.submapName]) {
       assert.equal(lua(`${bindingCommand()} invoke("${chord}", "${submap}")`, [64, "a", 49]),
         `harryxu.super-switcher press ${step} 64 windows 1`)
@@ -343,13 +348,13 @@ test("window shortcuts cycle in both submaps and ignore the app scope key", () =
 
 test("workspace shortcuts track Option and remapped Win positions through release in both submaps", () => {
   for (const code of [64, 108, 133, 134]) {
-    for (const [chord, step] of [["ALT + TAB", 1], ["ALT + SHIFT + TAB", -1]]) {
+    for (const [chord, step] of [["CTRL + ALT + RIGHT", 1], ["CTRL + ALT + LEFT", -1]]) {
       for (const submap of ["", keys.submapName]) {
-        const dispatch = lua(`${bindingCommand()} invoke("${chord}", "${submap}")`, [code, 23, 50])
+        const dispatch = lua(`${bindingCommand()} invoke("${chord}", "${submap}")`, [code, 37])
         assert.equal(dispatch, `harryxu.super-switcher press ${step} ${code} workspaces 1`)
         const held = keys.parseHeldKeys(dispatch.split(" ").at(-3))
         assert.equal(lua(keys.releaseCommand(held, 15), [code]), "")
-        assert.equal(lua(keys.releaseCommand(held, 15), [23, 50]),
+        assert.equal(lua(keys.releaseCommand(held, 15), [37]),
           "harryxu.super-switcher release 15")
       }
     }
@@ -362,7 +367,7 @@ test("workspace quick release follows the same release-before-focus path", () =>
 })
 
 test("submap navigation preserves per-device modifier tracking in both directions", () => {
-  for (const [chord, step] of [["SUPER + TAB", 1], ["SUPER + SHIFT + TAB", -1]]) {
+  for (const [chord, step] of [["ALT + code:10", 1], ["ALT + SHIFT + code:10", -1]]) {
     assert.equal(lua(`${bindingCommand()} ${keys.submapCommand(true)}
       assert(currentSubmap == "${keys.submapName}")
       invoke("${chord}", currentSubmap)`, [64]),
@@ -374,7 +379,7 @@ test("shortcut repeat tracks the physical press through submap entry and stops o
   lua(`${bindingCommand()}
     local function firstHeld() ${keys.shortcutHeldCommand(1)} end
     local function secondHeld() ${keys.shortcutHeldCommand(2)} end
-    invoke("SUPER + grave", "", 94)
+    invoke("ALT + grave", "", 94)
     assert(not firstHeld())
     ${keys.submapCommand(true)}
     assert(firstHeld())
@@ -383,7 +388,7 @@ test("shortcut repeat tracks the physical press through submap entry and stops o
     release(94)
     keyEvent(94, 1)
     assert(not firstHeld(), "A released press must stay invalid even if the key is down again")
-    invoke("SUPER + SHIFT + grave", currentSubmap, 94)
+    invoke("ALT + SHIFT + grave", currentSubmap, 94)
     assert(not firstHeld() and secondHeld())
     release(134)
     keyEvent(134, 1)
@@ -415,270 +420,219 @@ test("cleanup leaves the switcher mode and does not reset someone else's mode", 
     assert(currentSubmap == "user-mode")`)
 })
 
-test("modifier config parsing normalizes valid pairs and falls back to defaults", () => {
+test("modifier config accepts saved settings and reports the new default base modifiers", () => {
   assert.deepEqual(plain(keys.parseModifierConfig("alt super\n")), { apps: "alt", workspaces: "super" })
-  assert.deepEqual(plain(keys.parseModifierConfig("OPT Super")), { apps: "alt", workspaces: "super" })
+  assert.deepEqual(plain(keys.parseModifierConfig("OPT ctrl+Super")), { apps: "alt", workspaces: "super" })
   assert.deepEqual(plain(keys.parseModifierConfig("super alt")), { apps: "super", workspaces: "alt" })
-  for (const invalid of ["", "super", "super super", "alt alt", "ctrl alt", "alt super extra"]) {
-    assert.deepEqual(plain(keys.parseModifierConfig(invalid)), { apps: "super", workspaces: "alt" })
+  for (const value of ["", "alt alt", "alt ctrl+alt", "super", "ctrl alt", "alt super extra"]) {
+    assert.deepEqual(plain(keys.parseModifierConfig(value)), { apps: "alt", workspaces: "alt" })
   }
+  assert.equal(keys.normalizeWorkspaceModifier("ctrl+ctrl+alt"), "")
 })
 
-test("custom modifier configuration swaps switcher bindings while keeping user shortcuts", () => {
-  const userBindings = [
-    { key: "grave", modmask: 8, submap: "", dispatcher: "__lua", arg: "2", ignore_mods: false },
-    { key: "grave", modmask: 64, submap: "user-mode", dispatcher: "__lua", arg: "3" },
-    { key: "grave", modmask: 8, submap: "user-mode", dispatcher: "__lua", arg: "4" },
-  ]
-  lua(`
-    hl.bind("SUPER + mouse:272", function() end, {mouse = true})
-    hl.bind("ALT + grave", function() end, {description = "User global shortcut"})
-    hl.define_submap("user-mode", function()
-      hl.bind("SUPER + grave", function() end, {description = "User submap shortcut"})
-      hl.bind("ALT + grave", function() end, {description = "User submap shortcut"})
-    end)
-    local function checkUserShortcuts()
-      local user = {}
-      for _, binding in ipairs(bindings) do
-        if binding.enabled and binding.options.description and binding.options.description:find("^User ") then
-          user[binding.submap .. ":" .. binding.chord] = true
-        end
-      end
-      assert(user[":ALT + grave"], "A modifier change removed a user binding in the default submap")
-      assert(user["user-mode:SUPER + grave"] and user["user-mode:ALT + grave"],
-        "Registration removed a user binding in another submap")
-    end
-    ${bindingCommand("super", "alt", userBindings)}
-    ${bindingCommand("alt", "super", userBindings)}
-    checkUserShortcuts()
-    local counts = {}
-    for _, binding in ipairs(bindings) do
-      if binding.enabled and binding.options.description and binding.options.description:find("switcher") then
-        local key = binding.submap .. ":" .. binding.chord
-        counts[key] = (counts[key] or 0) + 1
-      end
-    end
-    for _, map in ipairs({"", "${keys.submapName}"}) do
-      assert(counts[map .. ":ALT + TAB"] == 1)
-      assert(counts[map .. ":ALT + SHIFT + TAB"] == 1)
-      assert(counts[map .. ":ALT + SHIFT + grave"] == 1)
-      assert(counts[map .. ":SUPER + TAB"] == 1)
-      assert(counts[map .. ":SUPER + SHIFT + TAB"] == 1)
-      assert(counts[map .. ":SUPER + grave"] == nil)
-      assert(counts[map .. ":SUPER + SHIFT + grave"] == nil)
-    end
-    assert(counts[":ALT + grave"] == nil)
-    assert(counts["${keys.submapName}:ALT + grave"] == 1)
-    ${bindingCommand("super", "alt", userBindings)}
-    checkUserShortcuts()
-    local restored = {}
-    for _, binding in ipairs(bindings) do
-      if binding.enabled and binding.options.description and binding.options.description:find("switcher") then
-        local key = binding.submap .. ":" .. binding.chord
-        restored[key] = (restored[key] or 0) + 1
-      end
-    end
-    for _, map in ipairs({"", "${keys.submapName}"}) do
-      assert(restored[map .. ":SUPER + grave"] == 1)
-      assert(restored[map .. ":SUPER + SHIFT + grave"] == 1)
-      assert(restored[map .. ":ALT + grave"] == nil)
-      assert(restored[map .. ":ALT + SHIFT + grave"] == nil)
-    end
-  `)
+function reportedBinding(key, modmask, fields = {}) {
+  return { key, modmask, submap: "", keycode: 0, catch_all: false, ignore_mods: false, ...fields }
+}
 
-  for (const [chord, step, mode] of [
-    ["ALT + TAB", 1, "apps"],
-    ["ALT + SHIFT + TAB", -1, "apps"],
-    ["ALT + grave", 1, "windows"],
-    ["ALT + SHIFT + grave", -1, "windows"],
-    ["SUPER + TAB", 1, "workspaces"],
-    ["SUPER + SHIFT + TAB", -1, "workspaces"]
-  ]) {
-    assert.equal(lua(`${bindingCommand("alt", "super")} ${keys.submapCommand(true, "alt", "super")}
-      invoke("${chord}", "${keys.submapName}")`, [64]),
-      `harryxu.super-switcher press ${step} 64 ${mode} 1`)
-  }
-})
-
-test("global bindings skip stock and universal conflicts and recognize their own Lua handles", () => {
-  const stock = { key: "TAB", modmask: 64, submap: "", dispatcher: "__lua", arg: "1", ignore_mods: false }
-  const universal = { key: "Grave", modmask: 64, submap: "user-mode", submap_universal: "true", dispatcher: "exec", arg: "2" }
-  // The first two bindings belong to other code. The first switcher handle is
-  // the remaining app shortcut, Super+Shift+Tab.
-  const owned = { key: "TAB", modmask: 65, submap: "", dispatcher: "__lua", arg: "3" }
+test("changing modifiers only disables the switcher's own handles", () => {
+  const userBindings = [reportedBinding("grave", 8, { dispatcher: "__lua", arg: "1" })]
   lua(`
-    local stock = hl.bind("SUPER + TAB", function() end, {description = "Next workspace"})
-    local universal
-    hl.define_submap("user-mode", function()
-      universal = hl.bind("SUPER + grave", function() end, {submap_universal = true})
-    end)
-    ${bindingCommand("super", "alt", [stock, universal])}
-    ${bindingCommand("super", "alt", [stock, universal, owned])}
-    local global = _G.harryxu_super_switcher_bindings.global
-    assert(stock:is_enabled() and universal:is_enabled())
-    assert(not global["SUPER + TAB / App switcher next / keycode"])
-    assert(not global["SUPER + grave / Window switcher next / keycode"])
-    assert(global["SUPER + SHIFT + TAB / App switcher prev / keycode"]:is_enabled())
-    assert(global["ALT + TAB / Workspace switcher next / keycode"]:is_enabled())
-    ${keys.submapCommand(true)}
-    assert(not global["SUPER + TAB / App switcher next / keycode"])
-    local submap = _G.harryxu_super_switcher_bindings.submap
-    assert(submap["SUPER + TAB / App switcher next / keycode"]:is_enabled())
-    assert(not submap["SUPER + grave / Window switcher next / keycode"])
+    local user = hl.bind("ALT + grave", function() end)
+    ${bindingCommand("alt", "alt", userBindings)}
+    assert(findBinding("ALT + code:10") and findBinding("CTRL + ALT + RIGHT"))
+    assert(findBinding("ALT + grave") == user)
+    ${bindingCommand("super", "super", userBindings)}
+    assert(not findBinding("ALT + code:10") and not findBinding("CTRL + ALT + RIGHT"))
+    assert(findBinding("SUPER + code:10") and findBinding("CTRL + SUPER + RIGHT"))
+    assert(findBinding("ALT + grave") == user)
+    ${bindingCommand("alt", "alt", userBindings)}
+    assert(findBinding("ALT + code:10") and not findBinding("SUPER + code:10"))
+    assert(findBinding("CTRL + ALT + LEFT") and not findBinding("CTRL + SUPER + LEFT"))
   `)
 })
 
-test("a fresh stock shortcut is replaced only in the global submap", () => {
-  const stock = {key: "TAB", modmask: 64, submap: "", submap_universal: "false",
-    dispatcher: "__lua", arg: "1", description: "Next workspace"}
-  const otherStock = {...stock, modmask: 68, arg: "2", description: "Former workspace"}
-  const occupied = (binding, message) => {
-    const command = keys.bindingCommand("super", "alt", [stock, otherStock, binding], "test", "scan")
-    assert.equal(lua(`
-      _G.harryxu_super_switcher_scan = "scan"
-      local original = hl.bind("SUPER + TAB", function() print("stock") end)
-      hl.unbind = function() error("must leave ${message} alone") end
-      ${command}
-      assert(original:is_enabled())
-      invoke("SUPER + TAB")
-    `), "stock")
-  }
-  occupied({...stock, submap: "user", arg: "3"}, "the same chord in another submap")
-  occupied({...stock, arg: "3", description: "Custom event"}, "custom shortcut")
-  occupied({key: "", keycode: 23, submap: "", modmask: 4, ignore_mods: true}, "physical conflict")
-  occupied({key: "", keycode: 0, submap: "", modmask: 64}, "an unidentified physical conflict")
-  occupied({key: "", keycode: 0, submap: "user", modmask: 0, submap_universal: "true"},
-    "an unidentified universal physical conflict with missing flags")
-  occupied({key: "TAB", submap: "", modmask: 4}, "ambiguous modifier behavior")
-
-  const unrelated = {key: "", keycode: 0, submap: "user", modmask: 64}
-  const command = keys.bindingCommand("super", "alt", [stock, otherStock, unrelated], "test", "scan")
+test("a complete report leaves stock actions intact and registers the new default chords", () => {
+  const stock = [reportedBinding("TAB", 64, { description: "Next workspace" }),
+    reportedBinding("", 64, { keycode: 10, description: "Switch to workspace 1" }),
+    reportedBinding("LEFT", 64, { description: "Focus left" }), reportedBinding("RIGHT", 64),
+    reportedBinding("grave", 64, { description: "Toggle Quake console" })]
   assert.equal(lua(`
-    local original = hl.bind("SUPER + TAB", function() error("stock fired") end)
-    local other = hl.bind("SUPER + CTRL + TAB", function() end)
-    local function apply() ${command} end
+    local stock = hl.bind("SUPER + TAB", function() print("stock") end)
+    hl.unbind = function() error("Registration cannot delete a chord") end
+    local function apply() ${keys.bindingCommand("alt", "alt", stock, "owner", "owner-1")} end
     apply()
-    assert(original:is_enabled(), "a stale scan cannot remove bindings")
-    _G.harryxu_super_switcher_scan = "scan"
+    assert(not findBinding("ALT + code:10"))
+    _G.harryxu_super_switcher_scan = "owner-1"
     apply()
-    assert(original:is_enabled() == nil and other:is_enabled())
+    assert(findBinding("ALT + code:10") and findBinding("ALT + SHIFT + code:10"))
+    assert(findBinding("CTRL + ALT + RIGHT") and findBinding("CTRL + ALT + LEFT"))
+    assert(findBinding("ALT + grave") and findBinding("ALT + SHIFT + grave"))
     invoke("SUPER + TAB")
-    ${keys.cleanupBindingsCommand("test")}
-  `), "harryxu.super-switcher press 1 none apps 1\nhyprctl reload")
+    ${keys.cleanupBindingsCommand("owner")}
+    assert(stock:is_enabled() and not findBinding("ALT + code:10"))
+    assert(not findBinding("Escape", "${keys.submapName}"))
+    assert(not _G.harryxu_super_switcher_scan)
+  `), "stock")
 })
 
-test("the native physical grave shortcut remains usable after another scan", () => {
-  const stock = {key: "", keycode: 49, modmask: 64, submap: "", submap_universal: "false",
-    dispatcher: "__lua", arg: "1", description: "Toggle Quake console"}
-  const first = keys.bindingCommand("super", "alt", [stock], "test", "scan")
-  // The first scan also installs two app bindings before it reaches grave.
-  const own = {...stock, arg: "4", description: "Window switcher next"}
-  const retry = keys.bindingCommand("super", "alt", [own], "test", "scan")
-  const alternateLayout = keys.bindingCommand("super", "alt", [own, {
-    key: "section", submap: "", modmask: 64, dispatcher: "exec",
-  }], "test", "scan")
+test("missing modifier flags never make a stock-looking conflict safe", () => {
+  const unknown = (key, mask, fields) => reportedBinding(key, mask, { ignore_mods: undefined, ...fields })
+  const bindings = [unknown("", 64, { keycode: 10, description: "Switch to workspace 1", dispatcher: "__lua", arg: "12" }),
+    unknown("LEFT", 64, { description: "Focus left" }),
+    unknown("RIGHT", 64, { description: "Focus right" }), unknown("grave", 64, { description: "Toggle Quake console" })]
+  lua(`
+    ${bindingCommand("alt", "alt", bindings)}
+    for _, chord in ipairs({"ALT + code:10", "ALT + SHIFT + code:10", "ALT + grave",
+        "ALT + SHIFT + grave", "CTRL + ALT + RIGHT", "CTRL + ALT + LEFT"}) do
+      assert(not findBinding(chord), chord)
+      assert(findBinding(chord, "${keys.submapName}"), chord)
+    end
+  `)
+})
+
+test("symbol, physical and universal conflicts only block the applicable directions", () => {
+  const bindings = [reportedBinding("1", 8), reportedBinding("", 12, { keycode: 114 }),
+    reportedBinding("quoteleft", 4, { submap: "other", submap_universal: true, ignore_mods: true }),
+    reportedBinding("LEFT", 12, { submap: "other" })]
+  lua(`
+    ${bindingCommand("alt", "alt", bindings)}
+    assert(not findBinding("ALT + code:10"))
+    assert(findBinding("ALT + SHIFT + code:10"))
+    assert(not findBinding("CTRL + ALT + RIGHT"))
+    assert(findBinding("CTRL + ALT + LEFT"))
+    for _, scope in ipairs({"", "${keys.submapName}"}) do
+      assert(not findBinding("ALT + grave", scope) and not findBinding("ALT + SHIFT + grave", scope))
+    end
+  `)
+})
+
+test("a later scan detects a new conflict without deleting any binding across submaps", () => {
+  const global = reportedBinding("grave", 8, { dispatcher: "__lua", arg: "1" })
+  const late = reportedBinding("grave", 8, { dispatcher: "__lua", arg: "15", submap: "user" })
+  const owned = reportedBinding("grave", 8, { dispatcher: "__lua", arg: "4" })
+  lua(`
+    local before = hl.bind("ALT + grave", function() end)
+    ${bindingCommand("alt", "alt", [global])}
+    local added
+    hl.define_submap("user", function()
+      added = hl.bind("ALT + grave", function() end)
+    end)
+    ${bindingCommand("alt", "alt", [global, late, owned])}
+    assert(before:is_enabled() and added:is_enabled())
+    assert(findBinding("ALT + grave") == before)
+    assert(findBinding("ALT + grave", "user") == added)
+  `)
+})
+
+test("a subsequent scan recognizes its own Lua callbacks by retained handle", () => {
+  const owned = reportedBinding("", 8, { keycode: 10, dispatcher: "__lua", arg: "1", ignore_mods: undefined })
+  lua(`
+    ${bindingCommand()}
+    local first = findBinding("ALT + code:10")
+    ${bindingCommand("alt", "alt", [owned])}
+    assert(findBinding("ALT + code:10") == first and findBinding("ALT + SHIFT + code:10"))
+  `)
+})
+
+test("physical bindings on alternate layouts take priority at keypress", () => {
+  const bindings = [reportedBinding("section", 8), reportedBinding("", 8, { keycode: 51 })]
   assert.equal(lua(`
-    _G.harryxu_super_switcher_scan = "scan"
-    hl.bind("SUPER + code:49", function() error("stock fired") end)
-    ${first}
-    invoke("SUPER + code:49", "", 49)
-    ${retry}
-    invoke("SUPER + code:49", "", 49)
-    ${alternateLayout}
+    ${bindingCommand("alt", "alt", bindings)}
     local isDown = hl.is_key_down
     hl.is_key_down = function(key)
       if key == "section" then return true end
       return isDown(key)
     end
-    assert(not invoke("SUPER + code:49", "", 49).ok, "A competing keysym wins on another layout")
-  `), "harryxu.super-switcher press 1 none windows 1\nharryxu.super-switcher press 1 none windows 2")
+    assert(not invoke("ALT + code:10").ok)
+    assert(not invoke("ALT + grave", "", 51).ok)
+    assert(invoke("ALT + grave", "", 49).ok)
+  `, [64]), "harryxu.super-switcher press 1 64 windows 1")
 })
 
-test("a physical-key binding takes precedence on that key without blocking another key for the same symbol", () => {
-  const bindings = [
-    { key: "", keycode: 23, modmask: 64, submap: "", dispatcher: "__lua", arg: "90" },
-    { key: "", keycode: 51, modmask: 64, submap: "other", submap_universal: "true" },
-  ]
+test("workspace repeat stops when Ctrl is released but Alt still owns the selection", () => {
   assert.equal(lua(`
-    ${bindingCommand("super", "alt", bindings)}
-    local blocked = invoke("SUPER + TAB", "", 23)
-    assert(blocked and blocked.ok == false, "The switcher must yield to the physical Tab shortcut")
-    invoke("SUPER + TAB", "", 91)
+    ${bindingCommand()}
+    invoke("CTRL + ALT + RIGHT")
     ${keys.submapCommand(true)}
-    blocked = invoke("SUPER + grave", currentSubmap, 51)
-    assert(blocked and blocked.ok == false, "A universal physical shortcut also applies inside the switcher")
-    invoke("SUPER + grave", currentSubmap, 49)
-  `, [133]), "harryxu.super-switcher press 1 133 apps 1\nharryxu.super-switcher press 1 133 windows 2")
+    local function held() ${keys.shortcutHeldCommand(1)} end
+    assert(held())
+    release(37)
+    assert(not held())
+    ${keys.releaseCommand([64], 2)}
+  `, [37, 64]), "harryxu.super-switcher press 1 64 workspaces 1")
 })
 
-test("a physical binding can occupy the same key under a different modifier mask", () => {
-  const bindings = [
-    { key: "", keycode: 23, modmask: 0, submap: "", dispatcher: "__lua", arg: "90" },
-    { key: "", keycode: 51, modmask: 4, submap: "other", submap_universal: "true", ignore_mods: true },
-  ]
-  assert.equal(lua(`
-    ${bindingCommand("super", "alt", bindings)}
-    assert(invoke("SUPER + TAB", "", 23).ok == false, "Hyprland can omit the ignore_mods flag")
-    assert(invoke("ALT + SHIFT + TAB", "", 23).ok == false)
-    assert(invoke("SUPER + TAB", "", 91).ok == true)
-    ${keys.submapCommand(true)}
-    assert(invoke("SUPER + SHIFT + grave", currentSubmap, 51).ok == false)
-    assert(invoke("SUPER + grave", currentSubmap, 49).ok == true)
-    assert(invoke("SUPER + TAB", currentSubmap, 23).ok == true, "A default binding stays in its submap")
-  `, [133]), "harryxu.super-switcher press 1 133 apps 1\nharryxu.super-switcher press 1 133 windows 2\nharryxu.super-switcher press 1 133 apps 3")
-})
-
-test("the batch report recovers Lua keycodes hidden in the JSON and leaves other physical keys usable", () => {
-  const makeBinding = (arg) => ({ key: "", keycode: 0, modmask: 64, submap: "", catch_all: false, dispatcher: "__lua", arg })
-  const bindings = [makeBinding("12"), makeBinding("13")]
-  const text = ["code:10", "code:23"].map((key, index) => [
-    "bindd", "\tmodmask: 64", "\tsubmap: ", `\tkey: SUPER + ${key}`, "\tkeycode: 0", "\tcatchall: false",
+test("the batch report recovers Lua keycodes hidden from JSON and skips opaque physical conflicts", () => {
+  const raw = [reportedBinding("", 8, { dispatcher: "__lua", arg: "12" }),
+    reportedBinding("", 12, { dispatcher: "__lua", arg: "13" })]
+  const text = ["ALT + code:10", "CTRL + ALT + code:113"].map((key, index) => [
+    "bindd", `\tmodmask: ${raw[index].modmask}`, "\tsubmap: ", `\tkey: ${key}`, "\tkeycode: 0", "\tcatchall: false",
     "\tdescription: User shortcut", "\tdispatcher: __lua", `\targ: ${index + 12}`,
   ].join("\n")).join("\n\n")
-  const report = keys.parseBindingSnapshot(JSON.stringify(bindings) + "\n\n\n" + text)
-  assert.deepEqual(plain(report.map(binding => binding.keycode)), [10, 23])
-  assert.equal(lua(`
-    ${bindingCommand("super", "alt", report)}
-    assert(invoke("SUPER + TAB", "", 23).ok == false)
-    assert(invoke("SUPER + grave", "", 49).ok == true)
-    ${bindingCommand("super", "alt", keys.parseBindingSnapshot(JSON.stringify(bindings) + "\n\n\ntruncated"))}
-    assert(invoke("SUPER + grave", "", 49).ok == false, "An unidentified physical bind is treated as occupied")
-    assert(invoke("ALT + TAB", "", 23).ok == false, "The missing flag can hide a conflict under another mask")
-    ${keys.submapCommand(true)}
-    assert(invoke("ALT + TAB", currentSubmap, 23).ok == true)
-  `, [133]), "harryxu.super-switcher press 1 133 windows 1\nharryxu.super-switcher press 1 133 workspaces 2")
+  const report = keys.parseBindingSnapshot(JSON.stringify(raw) + "\n\n\n" + text)
+  assert.deepEqual(plain(report.map(binding => binding.keycode)), [10, 113])
+  lua(`
+    ${bindingCommand("alt", "alt", report)}
+    assert(not findBinding("ALT + code:10") and not findBinding("CTRL + ALT + LEFT"))
+    assert(findBinding("ALT + grave") and findBinding("CTRL + ALT + RIGHT"))
+    ${bindingCommand("alt", "alt", keys.parseBindingSnapshot(JSON.stringify(raw) + "\n\n\ntruncated"))}
+    assert(not findBinding("ALT + grave") and not findBinding("CTRL + ALT + RIGHT"))
+  `)
 })
 
 test("text flags distinguish exact masks from ignore_mods and preserve unrelated shortcuts", () => {
-  const bindings = [
-    { key: "", keycode: 23, modmask: 64, submap: "", catch_all: false },
-    { key: "quoteleft", keycode: 0, modmask: 4, submap: "", catch_all: false },
-  ]
+  const raw = [reportedBinding("", 64, { keycode: 10, ignore_mods: undefined }),
+    reportedBinding("quoteleft", 4, { ignore_mods: undefined })]
   const text = [
-    "bind\n\tflags: \n\tmodmask: 64\n\tsubmap: \n\tkey: SUPER + code:23\n\tkeycode: 23\n\tcatchall: false\n\tdescription: Tab",
+    "bind\n\tflags: \n\tmodmask: 64\n\tsubmap: \n\tkey: SUPER + code:10\n\tkeycode: 10\n\tcatchall: false\n\tdescription: Number",
     "bind\n\tflags: locked, ignore_mods\n\tmodmask: 4\n\tsubmap: \n\tkey: quoteleft\n\tkeycode: 0\n\tcatchall: false\n\tdescription: Grave",
   ].join("\n\n")
-  const report = keys.parseBindingSnapshot(JSON.stringify(bindings) + "\n\n\n" + text)
+  const report = keys.parseBindingSnapshot(JSON.stringify(raw) + "\n\n\n" + text)
   assert.deepEqual(plain(report.map(binding => binding.ignore_mods)), [false, true])
-  assert.equal(lua(`
-    ${bindingCommand("super", "alt", report)}
-    assert(invoke("SUPER + TAB", "", 23).ok == false)
-    assert(invoke("ALT + TAB", "", 23).ok == true)
-    local global = _G.harryxu_super_switcher_bindings.global
-    assert(not global["SUPER + grave / Window switcher next / keycode"])
-    assert(not global["SUPER + SHIFT + grave / Window switcher prev / keycode"])
-  `, [64]), "harryxu.super-switcher press 1 64 workspaces 1")
+  lua(`
+    ${bindingCommand("alt", "alt", report)}
+    assert(findBinding("ALT + code:10"))
+    assert(not findBinding("ALT + grave") and not findBinding("ALT + SHIFT + grave"))
+  `)
 })
 
-test("an in-place upgrade disables old callbacks and waits for a snapshot before handling physical keys", () => {
-  const legacy = { key: "TAB", keycode: 0, modmask: 64, submap: "", dispatcher: "__lua", arg: "1" }
+test("an in-place update disables legacy callbacks without changing foreign bindings", () => {
+  lua(`
+    local legacy = hl.bind("SUPER + TAB", function() error("Old callback") end)
+    local foreign = hl.bind("SUPER + TAB", function() end)
+    _G.harryxu_super_switcher_bindings = {global = {legacy}, submap = {}, overrides = {true}}
+    ${keys.bindingCommand("alt", "alt", [], "updated")}
+    assert(not legacy:is_enabled() and foreign:is_enabled())
+    ${keys.cleanupBindingsCommand("updated")}
+    assert(foreign:is_enabled())
+  `)
+})
+
+test("macOS configuration emits only additive bindings for windows and workspaces", () => {
+  const config = keys.macosShortcutConfig([])
+  assert(!config.includes("unbind") && !config.includes("code:10"))
   assert.equal(lua(`
-    local legacy = hl.bind("SUPER + TAB", function() error("Old unguarded callback") end)
-    _G.harryxu_super_switcher_bindings = {global = {legacy}, submap = {}, submap_occupants = {}}
+    ${config}
+    assert(not invoke("SUPER + TAB").ok, "The snippet yields when the plugin is disabled")
+    ${keys.bindingCommand("alt", "alt", [], "owner")}
+    invoke("SUPER + TAB")
     ${keys.submapCommand(true)}
-    assert(legacy:is_enabled() == false)
-    assert(invoke("SUPER + TAB", currentSubmap, 23).ok == false)
-    ${bindingCommand("super", "alt", [legacy])}
-    assert(invoke("SUPER + TAB", "", 23).ok == true)
-  `, [133]), "harryxu.super-switcher press 1 133 apps 1")
+    invoke("ALT + SHIFT + TAB", currentSubmap)
+    ${keys.cleanupBindingsCommand("owner")}
+    assert(not invoke("ALT + SHIFT + TAB").ok)
+  `, [64]), "harryxu.super-switcher press 1 64 windows 1\nharryxu.super-switcher press -1 64 workspaces 2")
+})
+
+test("macOS configuration comments out occupied and unverified chords", () => {
+  const configs = [keys.macosShortcutConfig(null), keys.macosShortcutConfig([
+    reportedBinding("TAB", 64, { description: "Next workspace\nInjected line" }),
+  ])]
+  assert(configs[0].includes("-- No recent binding report"))
+  assert(configs[1].includes("-- Conflict: Next workspace Injected line in global"))
+  assert.equal(lua(`${configs[0]} assert(#bindings == 0)`), "")
+  assert.equal(lua(`${configs[1]}
+    assert(not findBinding("SUPER + TAB") and not findBinding("SUPER + TAB", "${keys.submapName}"))
+    assert(findBinding("SUPER + SHIFT + TAB") and findBinding("ALT + TAB"))
+    assert(findBinding("ALT + SHIFT + TAB", "${keys.submapName}"))
+  `), "")
 })

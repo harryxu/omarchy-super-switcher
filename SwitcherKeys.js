@@ -7,7 +7,7 @@ var holdThresholdMs = 60
 
 // Capture physical Alt/Win positions before the IPC handoff. Hyprland's keysym
 // query can use the global keymap and miss a per-device altwin:swap_alt_win mapping.
-function cycleCommand(step, mode, fromBinding) {
+function cycleCommand(step, mode, fromBinding, requireCtrl) {
   var localScope = '(hl.is_key_down("a") or hl.is_key_down("A"))'
   var capture = "local held = {} "
     + "for _, code in ipairs({64, 108, 133, 134}) do "
@@ -18,6 +18,7 @@ function cycleCommand(step, mode, fromBinding) {
     var shortcutMode = mode === "apps" ? localScope + ' and "localApps" or "apps"' : '"' + mode + '"'
     return capture
       + "shortcut.id = shortcut.id + 1 shortcut.key = shortcut.last_key shortcut.modifiers = held "
+      + "shortcut.require_ctrl = " + (requireCtrl ? "true" : "false") + " "
       + "local mode = " + shortcutMode + " "
       + 'hl.dispatch(hl.dsp.event("harryxu.super-switcher press ' + direction
       + ' " .. keycodes .. " " .. mode .. " " .. shortcut.id))'
@@ -34,12 +35,14 @@ function trackShortcutCommand() {
   // The keyboard event precedes the binding callback. Capture the actual XKB
   // code so repeat survives a layout or modifier mapping different from the default.
   return "local shortcut = _G.harryxu_super_switcher_shortcut "
-    + "if not shortcut then shortcut = { id = 0 } _G.harryxu_super_switcher_shortcut = shortcut "
+    + "if not shortcut then shortcut = { id = 0 } _G.harryxu_super_switcher_shortcut = shortcut end "
     + "shortcut.is_held = function(released) "
     + "if not shortcut.key or shortcut.key == released or not hl.is_key_down(shortcut.key) then return false end "
+    + 'if shortcut.require_ctrl and not ((released ~= 37 and hl.is_key_down("Control_L")) '
+    + 'or (released ~= 105 and hl.is_key_down("Control_R"))) then return false end '
     + "for _, code in ipairs(shortcut.modifiers) do "
     + "if code ~= released and hl.is_key_down(code) then return true end end return false end "
-    + 'shortcut.listener = hl.on("input.keyboard.key", function(code, _, event) '
+    + 'if not shortcut.listener then shortcut.listener = hl.on("input.keyboard.key", function(code, _, event) '
     + "if event == 1 then shortcut.last_key = code "
     + "elseif event == 0 and shortcut.key and not shortcut.is_held(code) then shortcut.key = nil end "
     + "end) end "
@@ -62,11 +65,16 @@ function parseModifierConfig(text) {
   var parts = String(text || "").trim().split(/\s+/)
   if (parts.length === 2) {
     var apps = normalizeModifier(parts[0], "")
-    var workspaces = normalizeModifier(parts[1], "")
-    if (apps && workspaces && apps !== workspaces)
+    var workspaces = normalizeWorkspaceModifier(parts[1])
+    if (apps && workspaces)
       return { apps: apps, workspaces: workspaces }
   }
-  return { apps: "super", workspaces: "alt" }
+  return { apps: "alt", workspaces: "alt" }
+}
+
+function normalizeWorkspaceModifier(value) {
+  // Accept existing saved values and the form returned by shortcutModifiers.
+  return normalizeModifier(String(value || "").trim().toLowerCase().replace(/^ctrl\+/, ""), "")
 }
 
 function physicalKeycode(key) {
@@ -111,14 +119,6 @@ function bindingApplies(binding, modmask, submap) {
     && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
 }
 
-function bindingOwners(bindings, modmask, key, submap) {
-  return bindings.filter(function(binding) {
-    if (!bindingApplies(binding, modmask, submap)) return false
-    var name = String(binding.key).toLowerCase()
-    return name === key || (key === "grave" && name === "quoteleft")
-  }).map(bindingOwner).join(", ")
-}
-
 function bindingOwner(binding) {
   // Only callback IDs from this compositor can match a retained handle.
   var arg = String(binding.arg)
@@ -126,214 +126,128 @@ function bindingOwner(binding) {
 }
 
 function physicalBindingCode(binding) {
-  if (binding.mouse || binding.catch_all) return null
   var code = Number.isSafeInteger(binding.keycode) && binding.keycode > 0 ? binding.keycode : physicalKeycode(binding.key)
-  // An empty report can hide a physical bind without identifying its key.
+  // Zero also represents a physical bind whose report lost its keycode.
   return !code && binding.key ? null : code
 }
 
-function keycodeOccupants(bindings, submap) {
-  return [8, 9, 64, 65].map(function(mask) {
-    var codes = new Map()
-    bindings.forEach(function(binding) {
-      if (!bindingApplies(binding, mask, submap)) return
-      var code = physicalBindingCode(binding)
-      if (code === null) return
-      if (!codes.has(code)) codes.set(code, new Set())
-      codes.get(code).add(bindingOwner(binding))
-    })
-    return "[" + mask + "] = { " + Array.from(codes, function(entry) {
-      return "[" + entry[0] + "] = { " + Array.from(entry[1]).join(", ") + " }"
-    }).join(", ") + " }"
-  }).join(", ")
+function shortcut(chord, description, step, mode, mask, code, symbols) {
+  return { chord: chord, description: description, step: step, mode: mode, mask: mask, code: code, symbols: symbols }
 }
 
-// Omarchy stock actions on the two keys used by the switcher. Include the
-// other Tab chords so a 0.56 report without ignore_mods can distinguish the
-// exact-modifier defaults from an ambiguous custom binding.
-var stockTabActions = {
-  8: ["Focus on next window", "Reveal active window on top"],
-  9: ["Focus on previous window", "Reveal active window on top"],
-  12: ["Focus on next monitor"],
-  13: ["Focus on previous monitor"],
-  64: ["Next workspace"],
-  65: ["Previous workspace"],
-  68: ["Former workspace"],
-  72: ["Next window in group"],
-  73: ["Previous window in group"]
-}
-var stockGraveActions = {
-  64: ["Toggle Quake console"],
-  65: ["Move window to Quake console"]
+function shortcutSpecs(appModifier, workspaceModifier) {
+  var app = normalizeModifier(appModifier, "alt")
+  var workspace = normalizeModifier(workspaceModifier, "alt")
+  var appPrefix = app.toUpperCase() + " + "
+  var workspacePrefix = "CTRL + " + workspace.toUpperCase() + " + "
+  var appMask = app === "super" ? 64 : 8
+  var workspaceMask = (workspace === "super" ? 64 : 8) | 4
+  return [
+    shortcut(appPrefix + "code:10", "App switcher next", 1, "apps", appMask, 10, ["1", "exclam"]),
+    shortcut(appPrefix + "SHIFT + code:10", "App switcher prev", -1, "apps", appMask | 1, 10, ["1", "exclam"]),
+    shortcut(appPrefix + "grave", "Window switcher next", 1, "windows", appMask, 49, ["grave", "quoteleft", "asciitilde"]),
+    shortcut(appPrefix + "SHIFT + grave", "Window switcher prev", -1, "windows", appMask | 1, 49, ["grave", "quoteleft", "asciitilde"]),
+    shortcut(workspacePrefix + "RIGHT", "Workspace switcher next", 1, "workspaces", workspaceMask, 114, ["right"]),
+    shortcut(workspacePrefix + "LEFT", "Workspace switcher prev", -1, "workspaces", workspaceMask, 113, ["left"])
+  ]
 }
 
-function bindingKey(binding) {
-  var code = binding.keycode || physicalKeycode(binding.key)
-  return code ? "code:" + code : String(binding.key).toLowerCase()
+function occupants(bindings, spec, submap) {
+  return bindings.filter(function(binding) { return bindingApplies(binding, spec.mask, submap) && !binding.mouse })
 }
 
-function symbolOccupants(bindings, mask, submap) {
-  // A physical key can produce another symbol on a different layout.
-  return bindings.filter(function(binding) {
-    return bindingApplies(binding, mask, submap) && !binding.mouse && !binding.catch_all
-      && /^[A-Za-z0-9_]+$/.test(bindingKey(binding))
-  }).map(function(binding) {
-    return "{ " + JSON.stringify(binding.key) + ", " + bindingOwner(binding) + " }"
-  }).join(", ")
+function conflicts(binding, spec) {
+  var code = physicalBindingCode(binding)
+  return binding.catch_all || code === 0 || code === spec.code
+    || (code === null && spec.symbols.indexOf(String(binding.key).toLowerCase()) >= 0)
 }
 
-function stockActions(key, mask) {
-  if (key === "tab") return stockTabActions[mask] || []
-  if (key === "grave" || key === "code:49") return stockGraveActions[mask] || []
-  return []
-}
-
-function knownStockBinding(binding) {
-  return binding.submap === "" && binding.dispatcher === "__lua"
-    && /^[0-9]+$/.test(String(binding.arg)) && binding.ignore_mods !== true
-    && (binding.submap_universal === false || binding.submap_universal === "false")
-    && !binding.release && !binding.repeat && !binding.longPress && !binding.locked
-    && !binding.mouse && !binding.catch_all && !binding.non_consuming && !binding.auto_consuming
-    && stockActions(bindingKey(binding), binding.modmask).indexOf(binding.description) >= 0
-}
-
-function stockTakeover(bindings, mask, key, chord) {
-  var keycode = key === "tab" ? 23 : 49
-  var matches = bindings.filter(function(binding) {
-    if (!binding) return false
-    var name = bindingKey(binding)
-    return binding.modmask === mask
-      && (name === key || name === "code:" + keycode || (key === "grave" && name === "quoteleft"))
-  })
-  if (!matches.length || matches.some(function(binding) { return !knownStockBinding(binding) })) return null
-
-  // hl.unbind removes by declared chord across submaps. Only use it when the
-  // complete matching group is a stock group in the global submap.
-  var name = bindingKey(matches[0])
-  var expected = stockActions(name, mask)
-  var descriptions = matches.map(function(binding) { return binding.description })
-  if (descriptions.length !== expected.length || expected.some(function(description) {
-    return descriptions.indexOf(description) < 0
-  }) || matches.some(function(binding) { return bindingKey(binding) !== name })) return null
-
-  var replacement = name === "code:49" ? chord.replace(/grave$/, name) : chord
-  var remaining = bindings.filter(function(binding) { return matches.indexOf(binding) < 0 })
-  if (bindingOwners(remaining, mask, key, "") || remaining.some(function(binding) {
-    if (!bindingApplies(binding, mask, "")) return false
-    var code = physicalBindingCode(binding)
-    // Keep the original shortcut if the replacement would yield on keypress.
-    return code === 0 || code === keycode
-  })) return null
-  return { chord: replacement, removed: matches, remaining: remaining }
+function bindingChecks(bindings, spec, submap) {
+  var relevant = occupants(bindings, spec, submap)
+  var blocked = relevant.filter(function(binding) { return conflicts(binding, spec) })
+  var physical = relevant.filter(function(binding) { return physicalBindingCode(binding) > 0 })
+  // A layout can move a symbol away from its usual physical key, or assign a
+  // different symbol to the main-row 1 binding. Check those at keypress too.
+  var symbols = spec.chord.indexOf("code:") >= 0 ? relevant.filter(function(binding) {
+    return physicalBindingCode(binding) === null && /^[A-Za-z0-9_]+$/.test(binding.key)
+  }) : []
+  return `{ conflicts = { ${blocked.map(bindingOwner).join(", ")} },
+    physical = { ${physical.map(function(binding) {
+      return "{ " + physicalBindingCode(binding) + ", " + bindingOwner(binding) + " }"
+    }).join(", ")} }, symbols = { ${symbols.map(function(binding) {
+      return "{ " + JSON.stringify(binding.key) + ", " + bindingOwner(binding) + " }"
+    }).join(", ")} } }`
 }
 
 function bindingSnapshotCommand(id) {
-  return "j/binds;/binds;eval _G.harryxu_super_switcher_scan = " + JSON.stringify(id)
+  var listing = "j/binds;/binds"
+  return id ? listing + ";eval _G.harryxu_super_switcher_scan = " + JSON.stringify(id) : listing
 }
 
-function bindingCommand(appModifier, workspaceModifier, globalBindings, owner, scan) {
-  var appKey = normalizeModifier(appModifier, "super")
-  var workspaceKey = normalizeModifier(workspaceModifier, "alt")
-  if (appKey === workspaceKey) {
-    appKey = "super"
-    workspaceKey = "alt"
-  }
-  var appMod = appKey.toUpperCase()
-  var wsMod = workspaceKey.toUpperCase()
-  var appMask = appKey === "super" ? 64 : 8
-  var wsMask = workspaceKey === "super" ? 64 : 8
-  var shortcuts = [
-    [appMod + " + TAB", "App switcher next", 1, "apps", appMask, "tab"],
-    [appMod + " + SHIFT + TAB", "App switcher prev", -1, "apps", appMask | 1, "tab"],
-    [appMod + " + grave", "Window switcher next", 1, "windows", appMask, "grave"],
-    [appMod + " + SHIFT + grave", "Window switcher prev", -1, "windows", appMask | 1, "grave"],
-    [wsMod + " + TAB", "Workspace switcher next", 1, "workspaces", wsMask, "tab"],
-    [wsMod + " + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces", wsMask | 1, "tab"]
-  ]
-  // Compare snapshots without changing the existing conservative behavior
-  // for user bindings on older compositor versions.
-  var bindings = globalBindings && globalBindings.map(function(binding) {
-    return scan && binding && knownStockBinding(binding)
-      ? Object.assign({}, binding, { ignore_mods: false }) : binding
-  })
-  var removed = new Set()
-  var binds = shortcuts.map(function(shortcut) {
-    var takeover = scan && bindings ? stockTakeover(bindings, shortcut[4], shortcut[5], shortcut[0]) : null
-    if (takeover) takeover.removed.forEach(function(binding) { removed.add(binding) })
-    var remaining = takeover ? takeover.remaining : bindings
-    var globalOwners = bindings ? bindingOwners(remaining, shortcut[4], shortcut[5], "") : ""
-    var submapOwners = bindings ? bindingOwners(bindings, shortcut[4], shortcut[5], submapName) : ""
-    var checkSymbols = bindings && shortcut[3] === "windows"
-    return `{
-      key = "${shortcut[0]}", description = "${shortcut[1]}", modmask = ${shortcut[4]},
-      takeover = ${takeover ? JSON.stringify(takeover.chord) : "nil"},
-      global_occupants = { ${globalOwners} }, submap_occupants = { ${submapOwners} },
-      global_symbols = { ${checkSymbols ? symbolOccupants(remaining, shortcut[4], "") : ""} },
-      submap_symbols = { ${checkSymbols ? symbolOccupants(bindings, shortcut[4], submapName) : ""} },
-      action = function() ${cycleCommand(shortcut[2], shortcut[3], true)} end
-    }`
-  }).join(", ")
-  // The submap suppresses Super+click window drags while the panel is open.
-  // Escape resets it before calling IPC, even if the shell has crashed.
-  // Hyprland 0.56 removes every matching chord even through a handle's
-  // remove method. Toggle the individual bindings through their handles.
-  var currentScan = scan ? "if _G.harryxu_super_switcher_scan ~= " + JSON.stringify(scan) + " then return end " : ""
-  return currentScan + trackShortcutCommand() + `
-    local switcher_binds = _G.harryxu_super_switcher_bindings
-      or { global = {}, submap = {}, submap_occupants = {} }
-    _G.harryxu_super_switcher_bindings = switcher_binds
-    switcher_binds.overrides = switcher_binds.overrides or {}
-    switcher_binds.owners = switcher_binds.owners or {}
-    switcher_binds.symbols = switcher_binds.symbols or { global = {}, submap = {} }
-    ${owner ? "switcher_binds.owner = " + JSON.stringify(owner) : ""}
-    if not switcher_binds.keycodes then
-      -- An in-place upgrade can still have callbacks from the previous version.
-      for _, installed in ipairs({ switcher_binds.global, switcher_binds.submap }) do
-        for _, binding in pairs(installed) do binding:set_enabled(false) end
-      end
-      switcher_binds.keycodes = {}
-    end
-    local shortcuts = { ${binds} }
+var bindingStateCommand = `
     local function live(binding)
       return binding and tostring(binding) ~= "HL.Keybind(expired)"
     end
-    local function configure(scope, occupants)
-      local installed = switcher_binds[scope]
-      local owned = {}
-      switcher_binds.owners[scope] = owned
+    local state = _G.harryxu_super_switcher_bindings or { global = {}, submap = {} }
+    _G.harryxu_super_switcher_bindings = state
+`
+
+var escapeBindingCommand = `
+    if not live(state.escape) then
+      state.escape = hl.bind("Escape", function()
+        hl.dispatch(hl.dsp.submap("reset"))
+        hl.exec_cmd("omarchy-shell -q harryxu.super-switcher altTabCancel")
+      end, { ignore_mods = true, description = "Cancel switcher" })
+    else
+      state.escape:set_enabled(true)
+    end
+`
+
+function bindingCommand(appModifier, workspaceModifier, bindings, owner, scan) {
+  var currentScan = scan ? "if _G.harryxu_super_switcher_scan ~= " + JSON.stringify(scan) + " then return end " : ""
+  var specs = shortcutSpecs(appModifier, workspaceModifier).map(function(spec) {
+    return `{
+      chord = "${spec.chord}", description = "${spec.description}",
+      global = ${bindingChecks(bindings, spec, "")},
+      submap = ${bindingChecks(bindings, spec, submapName)},
+      action = function() ${cycleCommand(spec.step, spec.mode, true, (spec.mask & 4) !== 0)} end
+    }`
+  }).join(", ")
+  return currentScan + trackShortcutCommand() + bindingStateCommand + `
+    ${owner ? "state.owner = " + JSON.stringify(owner) : ""}
+    local specs = { ${specs} }
+    local owned = {}
+    for _, installed in ipairs({ state.global, state.submap }) do
       for _, binding in pairs(installed) do
         if live(binding) and binding.arg then owned[binding.arg] = true end
       end
-      local function available(entries)
-        for _, arg in ipairs(entries or {}) do
-          if not switcher_binds.owners[scope][arg] then return false end
+    end
+    state.available = owned
+    state.checks = state.checks or { global = {}, submap = {} }
+    local function configure(scope)
+      local installed = state[scope]
+      local active, checks = {}, {}
+      state.checks[scope] = checks
+      for _, spec in ipairs(specs) do
+        local options = spec[scope]
+        local free = true
+        for _, arg in ipairs(options.conflicts) do
+          if not owned[arg] then free = false break end
         end
-        return true
-      end
-      local active = {}
-      for _, spec in ipairs(shortcuts) do
-        if available(occupants[spec.key]) then
-          if scope == "global" and spec.takeover then
-            hl.unbind(spec.takeover)
-            switcher_binds.overrides[spec.key] = spec.takeover
-          end
-          local chord = switcher_binds.overrides[spec.key] or spec.key
-          local id = chord .. " / " .. spec.description .. " / keycode"
+        if free then
+          local id = spec.chord .. " / " .. spec.description .. " / conflict-checked"
+          checks[id] = options
           local binding = installed[id]
           if not live(binding) or binding:is_enabled() == nil then
-            binding = hl.bind(chord, function()
-              local keycodes = switcher_binds.keycodes[scope]
+            binding = hl.bind(spec.chord, function()
+              local current = state.checks[scope][id]
               local key = shortcut.last_key
-              local occupied = keycodes and keycodes[spec.modmask]
-              if not key or not keycodes or (occupied and (not available(occupied[0]) or not available(occupied[key]))) then
-                return { ok = false }
+              if not current or not key then return { ok = false } end
+              for _, candidate in ipairs(current.physical) do
+                if candidate[1] == key and not state.available[candidate[2]] then return { ok = false } end
               end
-              if chord:find("code:", 1, true) then
-                for _, candidate in ipairs(switcher_binds.symbols[scope][spec.key] or {}) do
-                  if not switcher_binds.owners[scope][candidate[2]] and hl.is_key_down(candidate[1]) then
-                    return { ok = false }
-                  end
-                end
+              for _, candidate in ipairs(current.symbols) do
+                if not state.available[candidate[2]] and hl.is_key_down(candidate[1]) then return { ok = false } end
               end
               spec.action()
               return { ok = true }
@@ -349,58 +263,80 @@ function bindingCommand(appModifier, workspaceModifier, globalBindings, owner, s
         if not active[id] and live(binding) then binding:set_enabled(false) end
       end
     end
-    ${globalBindings ? `
-      if next(switcher_binds.overrides) and switcher_binds.modifiers ~= "${appKey} ${workspaceKey}" then
-        if not switcher_binds.reloading then
-          switcher_binds.reloading = true
-          hl.exec_cmd("hyprctl reload")
-        end
-        return
-      end
-      switcher_binds.modifiers = "${appKey} ${workspaceKey}"
-      switcher_binds.keycodes.global = { ${keycodeOccupants(bindings.filter(function(binding) { return !removed.has(binding) }), "")} }
-      switcher_binds.keycodes.submap = { ${keycodeOccupants(bindings, submapName)} }
-      local global_occupants = {}
-      for _, spec in ipairs(shortcuts) do
-        global_occupants[spec.key] = spec.global_occupants
-        switcher_binds.submap_occupants[spec.key] = spec.submap_occupants
-        switcher_binds.symbols.global[spec.key] = spec.global_symbols
-        switcher_binds.symbols.submap[spec.key] = spec.submap_symbols
-      end
-      configure("global", global_occupants)
-    ` : ""}
+    configure("global")
     hl.define_submap("${submapName}", function()
-      configure("submap", switcher_binds.submap_occupants)
-      if not live(switcher_binds.escape) or switcher_binds.escape:is_enabled() == nil then
-        switcher_binds.escape = hl.bind("Escape", function()
-          hl.dispatch(hl.dsp.submap("reset"))
-          hl.exec_cmd("omarchy-shell -q harryxu.super-switcher altTabCancel")
-        end, { ignore_mods = true, description = "Cancel switcher" })
-      end
+      configure("submap")
+      ${escapeBindingCommand}
     end)
   `
 }
 
 function cleanupBindingsCommand(owner) {
-  return `local state = _G.harryxu_super_switcher_bindings
+  return `local scan = _G.harryxu_super_switcher_scan
+    local prefix = ${JSON.stringify(owner + "-")}
+    if scan and scan:sub(1, #prefix) == prefix then _G.harryxu_super_switcher_scan = nil end
+    local state = _G.harryxu_super_switcher_bindings
     if not state or state.owner ~= ${JSON.stringify(owner)} then return end
+    state.owner = nil
     ${submapCommand(false)}
     for _, installed in ipairs({ state.global, state.submap }) do
       for _, binding in pairs(installed) do
         if tostring(binding) ~= "HL.Keybind(expired)" then binding:set_enabled(false) end
       end
     end
-    if state.overrides and next(state.overrides) then hl.exec_cmd("hyprctl reload") end`
+    if state.escape and tostring(state.escape) ~= "HL.Keybind(expired)" then state.escape:set_enabled(false) end`
 }
 
-function submapCommand(active, appModifier, workspaceModifier) {
+function submapCommand(active) {
   if (active) {
-    // Also covers IPC opens that race the startup/reload registration process.
-    return bindingCommand(appModifier, workspaceModifier) + " hl.dispatch(hl.dsp.submap(\"" + submapName + "\"))"
+    // Escape works even for an IPC open before registration's first snapshot.
+    return bindingStateCommand + `hl.define_submap("${submapName}", function()
+      ${escapeBindingCommand}
+    end) hl.dispatch(hl.dsp.submap("${submapName}"))`
   }
   // Never reset another application's submap during cleanup or shell startup.
   return "if hl.get_current_submap() == \"" + submapName + "\" then "
     + "hl.dispatch(hl.dsp.submap(\"reset\")) end"
+}
+
+function macosShortcutConfig(bindings, fresh) {
+  var specs = [
+    shortcut("SUPER + TAB", "Window switcher next", 1, "windows", 64, 23, ["tab", "iso_left_tab"]),
+    shortcut("SUPER + SHIFT + TAB", "Window switcher prev", -1, "windows", 65, 23, ["tab", "iso_left_tab"]),
+    shortcut("ALT + TAB", "Workspace switcher next", 1, "workspaces", 8, 23, ["tab", "iso_left_tab"]),
+    shortcut("ALT + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces", 9, 23, ["tab", "iso_left_tab"])
+  ]
+  var output = ["-- Super Switcher macOS preset for ~/.config/hypr/bindings.lua.",
+    "-- Resolve the listed conflicts before enabling the commented-out declarations."]
+  var verified = Boolean(bindings) && fresh !== false
+  if (!verified) output.push("-- No recent binding report. Run the command again after the report refreshes.")
+  specs.forEach(function(spec) {
+    var blocked = bindings && bindings.filter(function(binding) {
+      return binding && !binding.mouse && conflicts(binding, spec)
+        && (bindingApplies(binding, spec.mask, "") || bindingApplies(binding, spec.mask, submapName))
+    })
+    output.push("", "-- " + spec.description + " (" + spec.chord + ")")
+    if (blocked) blocked.forEach(function(binding) {
+      var label = binding.description || binding.dispatcher || "Unidentified binding"
+      var scope = binding.submap || "global"
+      var detail = label + " in " + scope + " (modifier mask " + binding.modmask + ")"
+      output.push("-- Conflict: " + detail.replace(/[\x00-\x1f\x7f]/g, " "))
+    })
+    var declaration = `do
+  local function add_binding()
+    hl.bind("${spec.chord}", function()
+      local state, shortcut = _G.harryxu_super_switcher_bindings, _G.harryxu_super_switcher_shortcut
+      if not state or not state.owner or not shortcut then return { ok = false } end
+      ${cycleCommand(spec.step, spec.mode, true)}
+      return { ok = true }
+    end, { auto_consuming = true, description = "${spec.description} (macOS preset)" })
+  end
+  add_binding()
+  hl.define_submap("${submapName}", add_binding)
+end`
+    output.push(!verified || blocked.length ? declaration.replace(/^/gm, "-- ") : declaration)
+  })
+  return output.join("\n")
 }
 
 function parseHeldKeys(value) {
@@ -483,8 +419,9 @@ if (typeof module !== "undefined") module.exports = {
   cycleCommand: cycleCommand, bindingCommand: bindingCommand, shortcutHeldCommand: shortcutHeldCommand,
   parseHeldKeys: parseHeldKeys, pendingCommand: pendingCommand, releaseCommand: releaseCommand,
   bindingSnapshotCommand: bindingSnapshotCommand, cleanupBindingsCommand: cleanupBindingsCommand,
-  parseBindingSnapshot: parseBindingSnapshot,
+  parseBindingSnapshot: parseBindingSnapshot, macosShortcutConfig: macosShortcutConfig,
   submapName: submapName, submapCommand: submapCommand,
-  normalizeModifier: normalizeModifier, parseModifierConfig: parseModifierConfig,
+  normalizeModifier: normalizeModifier, normalizeWorkspaceModifier: normalizeWorkspaceModifier,
+  parseModifierConfig: parseModifierConfig,
   layerSetupCommand: layerSetupCommand, blurStateCommand: blurStateCommand
 }

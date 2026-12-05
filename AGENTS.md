@@ -21,12 +21,12 @@ source files.
 
 ## Behavior to preserve
 
-- `Super+Tab` cycles apps by most recent focus. Holding `A` scopes app
+- The app shortcut cycles apps by most recent focus. Holding `A` scopes app
   selection and activation to the current workspace.
-- `Super+grave` cycles the focused app's windows across workspaces in stable
+- The window shortcut cycles the focused app's windows across workspaces in stable
   order so consecutive quick taps can reach every window. The panel opens
   only while at least two matching windows exist.
-- `Alt+Tab` cycles regular workspaces across monitors, including empty ones.
+- The workspace shortcuts cycle regular workspaces across monitors, including empty ones.
   Window previews are stills. Workspace previews use the configured static
   or live mode.
 - All modes share the hold delay and activate on modifier release. Quick taps
@@ -38,6 +38,8 @@ source files.
   removal and handle removal can affect unrelated bindings on Hyprland 0.56.
   Keep the IPC target `harryxu.super-switcher` distinct from the Hyprland submap
   `harryxu-super-switcher`. Restore runtime bindings after compositor reload.
+  See the [shortcut decision](docs/adr/0001-register-only-available-shortcuts.md)
+  when changing default chords, conflicts, or the optional macOS preset.
 
 ## Hyprland blur
 
