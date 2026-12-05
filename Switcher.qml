@@ -32,9 +32,6 @@ Item {
   property string appModifier: "alt"
   property string workspaceModifier: "alt"
   readonly property string bindingOwner: Date.now().toString(16) + Math.random().toString(16).slice(2)
-  property var lastBindingSnapshot: null
-  property double bindingSnapshotTime: 0
-  property int bindingSnapshotEpoch: 0
 
   FileView {
     id: previewModeFile
@@ -518,11 +515,7 @@ Item {
       return shortcutModifiers()
     }
     function macosShortcutConfig(): string {
-      // IPC returns synchronously. A stale report can only produce commented
-      // templates. Refresh it without invoking the registration process.
-      var recent = Date.now() - root.bindingSnapshotTime < 5000
-      if (!presetBindingList.running) presetBindingList.running = true
-      return SwitcherKeys.macosShortcutConfig(root.lastBindingSnapshot, recent)
+      return SwitcherKeys.macosShortcutConfig()
     }
     // All switchers share this IPC command, including during the hold delay.
     function altTabCancel(): void { panel.cancel() }
@@ -553,9 +546,6 @@ Item {
         // restoring them, rather than leave a visible panel with drag enabled.
         panel.cancel()
         root.clearSwitchFocus()
-        root.bindingSnapshotEpoch++
-        root.lastBindingSnapshot = null
-        root.bindingSnapshotTime = 0
         Qt.callLater(root.restoreRuntimeConfig)
       } else if (String(event.name) === "submap"
                  && String(event.data) !== SwitcherKeys.submapName
@@ -769,31 +759,9 @@ Item {
       }
       var bindings = SwitcherKeys.parseBindingSnapshot(bindingList.text)
       if (!bindings) return
-      root.lastBindingSnapshot = bindings
-      root.bindingSnapshotTime = Date.now()
       registerBindings.command = ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
         + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings, root.bindingOwner, scan)]
       registerBindings.running = true
-    }
-  }
-
-  HyprlandProcess {
-    id: presetBindingList
-    property double startedAt: 0
-    property int epoch: 0
-    command: ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand()]
-    onStarted: {
-      startedAt = Date.now()
-      epoch = root.bindingSnapshotEpoch
-    }
-    stdout: StdioCollector { id: presetReport }
-    onExited: function(exitCode, exitStatus) {
-      if (exitCode !== 0 || exitStatus !== 0 || epoch !== root.bindingSnapshotEpoch
-          || startedAt < root.bindingSnapshotTime) return
-      var bindings = SwitcherKeys.parseBindingSnapshot(presetReport.text)
-      if (!bindings) return
-      root.lastBindingSnapshot = bindings
-      root.bindingSnapshotTime = startedAt
     }
   }
 

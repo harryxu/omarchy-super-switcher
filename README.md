@@ -148,13 +148,14 @@ omarchy-shell harryxu.super-switcher macosShortcutConfig
 ```
 
 The command prints Lua for `Super + Tab` and `Super + Shift + Tab` to switch
-windows of the focused app, and `Alt + Tab` and `Alt + Shift + Tab` to switch
-workspaces. If the command reports that it is refreshing the binding list,
-run it again for a recent report. Occupied and uncertain shortcuts appear as
-commented-out declarations. Resolve the listed conflicts before enabling
-those lines. Review the output, copy it to `~/.config/hypr/bindings.lua`, and
-run `hyprctl reload`. To undo the preset, remove the added lines, reverse any
-edits you made to resolve conflicts, and reload Hyprland.
+apps, and `Alt + Tab` and `Alt + Shift + Tab` to switch
+workspaces. Copy the entire output to the end of `~/.config/hypr/bindings.lua`
+and run `hyprctl reload`. The pasted code removes the four matching Omarchy
+bindings before registering the preset. Hyprland also removes identical
+declarations in other submaps. If you declared one of these shortcuts with a
+different spelling or a physical keycode, adjust that declaration yourself.
+To restore the previous bindings, remove the entire pasted block and reload
+Hyprland.
 
 ## Removal
 

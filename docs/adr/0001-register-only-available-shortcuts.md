@@ -49,24 +49,22 @@ The terminal command uses the existing switcher IPC target.
 omarchy-shell harryxu.super-switcher macosShortcutConfig
 ```
 
-The command is read-only. It prints the intended keys and detected conflicts
-as Lua comments alongside binding declarations the user can review and copy to
-`~/.config/hypr/bindings.lua`.
+The command is read-only. It prints executable Lua the user can review and
+paste at the end of `~/.config/hypr/bindings.lua`.
 
 | Mode | Forward | Reverse |
 | --- | --- | --- |
-| Focused app's window switcher | `Super+Tab` | `Super+Shift+Tab` |
+| App switcher | `Super+Tab` | `Super+Shift+Tab` |
 | Workspace switcher | `Alt+Tab` | `Alt+Shift+Tab` |
 
 The app switcher continues to use `Alt+1` and `Alt+Shift+1` by default.
 
-Emit active declarations for keys confirmed free. Show occupied or uncertain
-keys as commented-out declarations with the conflicts the user needs to
-resolve before enabling them. The generated Lua uses additive binding
-declarations. After pasting, the user reloads Hyprland. To undo the preset,
-they remove the added lines, undo any edits they made to resolve conflicts,
-and reload Hyprland. Manually added
-lines remain in the user's configuration after plugin disablement or removal.
+The pasted Lua removes the four Omarchy binding declarations before adding
+the preset. Hyprland also removes identical declarations in other submaps.
+Physical keycodes and alternate spellings require a separate manual adjustment.
+The user applies or undoes the preset by adding or removing the entire block
+and reloading Hyprland. The block remains in the user's configuration after
+plugin disablement or removal.
 [Omarchy custom bindings](https://omarchy.org/manual/hotkeys/#how-hotkeys-are-laid-out)
 
 ## Shortcut modifier commands

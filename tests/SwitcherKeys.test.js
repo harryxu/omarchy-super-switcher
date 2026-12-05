@@ -637,31 +637,48 @@ test("an in-place update disables legacy callbacks without changing foreign bind
   `)
 })
 
-test("macOS configuration emits only additive bindings for windows and workspaces", () => {
-  const config = keys.macosShortcutConfig([])
-  assert(!config.includes("unbind") && !config.includes("code:10"))
+test("macOS configuration dispatches app and workspace switching when the plugin is enabled", () => {
+  const config = keys.macosShortcutConfig()
   assert.equal(lua(`
     ${config}
     assert(not invoke("SUPER + TAB").ok, "The snippet yields when the plugin is disabled")
     ${keys.bindingCommand("alt", "alt", [], "owner")}
     invoke("SUPER + TAB")
+    invoke("ALT + TAB")
     ${keys.submapCommand(true)}
+    invoke("SUPER + SHIFT + TAB", currentSubmap)
     invoke("ALT + SHIFT + TAB", currentSubmap)
     ${keys.cleanupBindingsCommand("owner")}
     assert(not invoke("ALT + SHIFT + TAB").ok)
-  `, [64]), "harryxu.super-switcher press 1 64 windows 1\nharryxu.super-switcher press -1 64 workspaces 2")
+  `, [64]), [
+    "harryxu.super-switcher press 1 64 apps 1",
+    "harryxu.super-switcher press 1 64 workspaces 2",
+    "harryxu.super-switcher press -1 64 apps 3",
+    "harryxu.super-switcher press -1 64 workspaces 4",
+  ].join("\n"))
 })
 
-test("macOS configuration comments out occupied and unverified chords", () => {
-  const configs = [keys.macosShortcutConfig(null), keys.macosShortcutConfig([
-    reportedBinding("TAB", 64, { description: "Next workspace\nInjected line" }),
-  ])]
-  assert(configs[0].includes("-- No recent binding report"))
-  assert(configs[1].includes("-- Conflict: Next workspace Injected line in global"))
-  assert.equal(lua(`${configs[0]} assert(#bindings == 0)`), "")
-  assert.equal(lua(`${configs[1]}
-    assert(not findBinding("SUPER + TAB") and not findBinding("SUPER + TAB", "${keys.submapName}"))
-    assert(findBinding("SUPER + SHIFT + TAB") and findBinding("ALT + TAB"))
-    assert(findBinding("ALT + SHIFT + TAB", "${keys.submapName}"))
+test("pasting the macOS configuration replaces the four Omarchy Tab shortcuts", () => {
+  const config = keys.macosShortcutConfig()
+  const lines = config.split("\n")
+  assert.match(lines[0], /^-- Paste this entire block/)
+  assert.equal(lines.slice(1).some(line => line.trimStart().startsWith("--")), false)
+  assert.equal(lua(`
+    local chords = {"SUPER + TAB", "SUPER + SHIFT + TAB", "ALT + TAB", "ALT + SHIFT + TAB"}
+    local function stock() error("A stock binding was left in the preset") end
+    for _, chord in ipairs(chords) do hl.bind(chord, stock) end
+    hl.bind("ALT + TAB", stock)
+    hl.bind("ALT + SHIFT + TAB", stock)
+    hl.define_submap("custom", function() hl.bind("ALT + TAB", stock) end)
+    local other = hl.bind("ALT + code:10", function() end)
+    ${config}
+    for _, chord in ipairs(chords) do
+      for _, scope in ipairs({"", "${keys.submapName}"}) do
+        local preset = assert(findBinding(chord, scope))
+        assert(preset.options.description:find("macOS preset", 1, true))
+      end
+    end
+    assert(#bindings == 9)
+    assert(findBinding("ALT + code:10") == other)
   `), "")
 })

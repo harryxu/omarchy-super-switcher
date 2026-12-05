@@ -308,30 +308,17 @@ function submapCommand(active) {
     + "hl.dispatch(hl.dsp.submap(\"reset\")) end"
 }
 
-function macosShortcutConfig(bindings, fresh) {
+function macosShortcutConfig() {
   var specs = [
-    shortcut("SUPER + TAB", "Window switcher next", 1, "windows", 64, 23, ["tab", "iso_left_tab"]),
-    shortcut("SUPER + SHIFT + TAB", "Window switcher prev", -1, "windows", 65, 23, ["tab", "iso_left_tab"]),
-    shortcut("ALT + TAB", "Workspace switcher next", 1, "workspaces", 8, 23, ["tab", "iso_left_tab"]),
-    shortcut("ALT + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces", 9, 23, ["tab", "iso_left_tab"])
+    { chord: "SUPER + TAB", description: "App switcher next", step: 1, mode: "apps" },
+    { chord: "SUPER + SHIFT + TAB", description: "App switcher prev", step: -1, mode: "apps" },
+    { chord: "ALT + TAB", description: "Workspace switcher next", step: 1, mode: "workspaces" },
+    { chord: "ALT + SHIFT + TAB", description: "Workspace switcher prev", step: -1, mode: "workspaces" }
   ]
-  var output = ["-- Super Switcher macOS preset for ~/.config/hypr/bindings.lua.",
-    "-- Resolve the listed conflicts before enabling the commented-out declarations."]
-  var verified = Boolean(bindings) && fresh !== false
-  if (!verified) output.push("-- No recent binding report. Run the command again after the report refreshes.")
+  var output = ["-- Paste this entire block at the end of ~/.config/hypr/bindings.lua and run hyprctl reload."]
   specs.forEach(function(spec) {
-    var blocked = bindings && bindings.filter(function(binding) {
-      return binding && !binding.mouse && conflicts(binding, spec)
-        && (bindingApplies(binding, spec.mask, "") || bindingApplies(binding, spec.mask, submapName))
-    })
-    output.push("", "-- " + spec.description + " (" + spec.chord + ")")
-    if (blocked) blocked.forEach(function(binding) {
-      var label = binding.description || binding.dispatcher || "Unidentified binding"
-      var scope = binding.submap || "global"
-      var detail = label + " in " + scope + " (modifier mask " + binding.modmask + ")"
-      output.push("-- Conflict: " + detail.replace(/[\x00-\x1f\x7f]/g, " "))
-    })
-    var declaration = `do
+    output.push("", `do
+  hl.unbind("${spec.chord}")
   local function add_binding()
     hl.bind("${spec.chord}", function()
       local state, shortcut = _G.harryxu_super_switcher_bindings, _G.harryxu_super_switcher_shortcut
@@ -342,8 +329,7 @@ function macosShortcutConfig(bindings, fresh) {
   end
   add_binding()
   hl.define_submap("${submapName}", add_binding)
-end`
-    output.push(!verified || blocked.length ? declaration.replace(/^/gm, "-- ") : declaration)
+end`)
   })
   return output.join("\n")
 }
