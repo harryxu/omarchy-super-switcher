@@ -120,9 +120,11 @@ function bindingApplies(binding, modmask, submap) {
 }
 
 function bindingOwner(binding) {
-  // Only callback IDs from this compositor can match a retained handle.
+  // Hyprland 0.57 reports Lua dispatchers as function addresses. Match the
+  // callback ID in arg against retained handles for either report format.
   var arg = String(binding.arg)
-  return JSON.stringify(binding.dispatcher === "__lua" && /^[0-9]+$/.test(arg) ? arg : "foreign")
+  var luaDispatcher = binding.dispatcher === "__lua" || /^function: 0x[0-9a-f]+$/i.test(binding.dispatcher)
+  return JSON.stringify(luaDispatcher && /^[0-9]+$/.test(arg) ? arg : "foreign")
 }
 
 function physicalBindingCode(binding) {
@@ -162,6 +164,12 @@ function conflicts(binding, spec) {
     || (code === null && spec.symbols.indexOf(String(binding.key).toLowerCase()) >= 0)
 }
 
+// Hyprland accepts uppercase binding names that hl.is_key_down requires as XKB keysyms.
+var reportedKeysymAliases = {
+  BACKSPACE: "BackSpace", DOWN: "Down", ESCAPE: "Escape", LEFT: "Left",
+  PRINT: "Print", RIGHT: "Right", SPACE: "space", TAB: "Tab", UP: "Up"
+}
+
 function bindingChecks(bindings, spec, submap) {
   var relevant = occupants(bindings, spec, submap)
   var blocked = relevant.filter(function(binding) { return conflicts(binding, spec) })
@@ -175,7 +183,8 @@ function bindingChecks(bindings, spec, submap) {
     physical = { ${physical.map(function(binding) {
       return "{ " + physicalBindingCode(binding) + ", " + bindingOwner(binding) + " }"
     }).join(", ")} }, symbols = { ${symbols.map(function(binding) {
-      return "{ " + JSON.stringify(binding.key) + ", " + bindingOwner(binding) + " }"
+      var keysym = reportedKeysymAliases[binding.key.toUpperCase()] || binding.key
+      return "{ " + JSON.stringify(keysym) + ", " + bindingOwner(binding) + " }"
     }).join(", ")} } }`
 }
 

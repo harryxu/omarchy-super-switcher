@@ -46,6 +46,7 @@ once after upgrading to restore bindings from your configuration.
 The app shortcut uses `1` on the main number row. When the switcher's global
 shortcuts are active, `Alt + 1` takes priority over tab or window navigation in
 Ghostty and Tmux, and `Ctrl + Alt + ←/→` takes priority over Ghostty split navigation.
+The default workspace shortcuts leave `Alt + ←/→` available for navigation in browsers and other apps.
 
 Keep Alt/Option held after pressing a shortcut to browse. Release Alt to
 activate your selection. If you change the base modifier to Super, hold and

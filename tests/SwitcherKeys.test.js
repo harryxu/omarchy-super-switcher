@@ -466,6 +466,7 @@ test("a complete report leaves stock actions intact and registers the new defaul
     apply()
     assert(findBinding("ALT + code:10") and findBinding("ALT + SHIFT + code:10"))
     assert(findBinding("CTRL + ALT + RIGHT") and findBinding("CTRL + ALT + LEFT"))
+    assert(not findBinding("ALT + RIGHT") and not findBinding("ALT + LEFT"))
     assert(findBinding("ALT + grave") and findBinding("ALT + SHIFT + grave"))
     invoke("SUPER + TAB")
     ${keys.cleanupBindingsCommand("owner")}
@@ -524,15 +525,21 @@ test("a later scan detects a new conflict without deleting any binding across su
   `)
 })
 
-test("a subsequent scan recognizes its own Lua callbacks by retained handle", () => {
-  const owned = reportedBinding("", 8, { keycode: 10, dispatcher: "__lua", arg: "1", ignore_mods: undefined })
-  lua(`
-    ${bindingCommand()}
-    local first = findBinding("ALT + code:10")
-    ${bindingCommand("alt", "alt", [owned])}
-    assert(findBinding("ALT + code:10") == first and findBinding("ALT + SHIFT + code:10"))
-  `)
-})
+for (const dispatcher of ["__lua", "function: 0x55f3da4e1dd0"]) {
+  test(`a subsequent scan recognizes only retained Lua callbacks reported as ${dispatcher}`, () => {
+    const owned = reportedBinding("", 8, { keycode: 10, dispatcher, arg: "2", ignore_mods: undefined })
+    const user = reportedBinding("RIGHT", 12, { dispatcher, arg: "1" })
+    lua(`
+      local user = hl.bind("CTRL + ALT + RIGHT", function() end)
+      ${bindingCommand("alt", "alt", [user])}
+      local first = assert(findBinding("ALT + code:10"))
+      ${bindingCommand("alt", "alt", [owned, user])}
+      assert(first:is_enabled() and findBinding("ALT + code:10") == first)
+      assert(findBinding("ALT + SHIFT + code:10"))
+      assert(user:is_enabled() and findBinding("CTRL + ALT + RIGHT") == user)
+    `)
+  })
+}
 
 test("physical bindings on alternate layouts take priority at keypress", () => {
   const bindings = [reportedBinding("section", 8), reportedBinding("", 8, { keycode: 51 })]
@@ -547,6 +554,28 @@ test("physical bindings on alternate layouts take priority at keypress", () => {
     assert(not invoke("ALT + grave", "", 51).ok)
     assert(invoke("ALT + grave", "", 49).ok)
   `, [64]), "harryxu.super-switcher press 1 64 windows 1")
+})
+
+test("uppercase bind report names are queried using XKB keysyms", () => {
+  const bindings = ["TAB", "PRINT", "SPACE"].map(key => reportedBinding(key, 8))
+  assert.equal(lua(`
+    ${bindingCommand("alt", "alt", bindings)}
+    local original = hl.is_key_down
+    local heldSymbol = nil
+    hl.is_key_down = function(key)
+      if type(key) == "string" and #key > 1 then
+        assert(key == "Tab" or key == "Print" or key == "space", "Unknown keysym: " .. key)
+        return key == heldSymbol
+      end
+      return original(key)
+    end
+    for _, symbol in ipairs({"Tab", "Print", "space"}) do
+      heldSymbol = symbol
+      assert(not invoke("ALT + code:10").ok)
+    end
+    heldSymbol = nil
+    assert(invoke("ALT + code:10").ok)
+  `, [64]), "harryxu.super-switcher press 1 64 apps 1")
 })
 
 test("workspace repeat stops when Ctrl is released but Alt still owns the selection", () => {
