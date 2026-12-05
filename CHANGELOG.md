@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+## v0.8.0
+
 - Use `Alt+1` for app switching, `Alt+grave` for window switching, and
   `Ctrl+Alt+Left/Right` for workspace switching when those shortcuts are free.
-- Give existing bindings priority throughout registration and modifier changes.
-- Print copy instructions and one Lua line that loads the optional macOS-style
-  app and workspace shortcuts from the installed plugin.
+- Preserve existing shortcuts during automatic registration and modifier changes.
+- Add an optional macOS preset with `Super+Tab` for apps and `Alt+Tab` for
+  workspaces. `macosShortcutConfig` prints the line that loads the preset.
+- Recognize the plugin's own bindings in Hyprland 0.57 reports and normalize
+  the reported key names used to check for conflicts.
 
 ## v0.7.7
 

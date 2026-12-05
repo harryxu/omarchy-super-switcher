@@ -21,6 +21,14 @@ overlap uncertain. The plugin manages its own bindings through their handles.
 
 ## Keyboard and mouse
 
+After Marketplace review, Super Switcher now keeps Omarchy's default shortcuts
+in place, including `Super + Tab` and `Alt + Tab`. When you enable the plugin,
+it registers the shortcuts below if they're free.
+
+Want `Super + Tab` to switch apps and `Alt + Tab` to switch workspaces? Add one
+line to `~/.config/hypr/bindings.lua` using the steps in
+[Optional macOS shortcuts](#optional-macos-shortcuts).
+
 | Shortcut | Action |
 | --- | --- |
 | `Alt + 1` | Next app |
@@ -131,17 +139,18 @@ omarchy-shell harryxu.super-switcher setShortcutModifiers alt alt
 omarchy-shell harryxu.super-switcher macosShortcutConfig
 ```
 
-The command prints a usage comment and one Lua line that loads the installed
-[macOS preset](preset-macos.lua). Paste both lines at the end of
-`~/.config/hypr/bindings.lua` and run `hyprctl reload`.
-If you previously pasted the inline version of the preset, replace that block
-with both lines. The preset binds `Super + Tab` and `Super + Shift + Tab` to app
-switching, and `Alt + Tab` and `Alt + Shift + Tab` to workspace switching.
+Paste the output at the end of `~/.config/hypr/bindings.lua` and run
+`hyprctl reload`. If you already pasted the inline preset, replace that block
+with the new output. The Lua line loads the installed [macOS preset](preset-macos.lua).
 
-The preset removes the four matching Omarchy bindings, including identical
-declarations in other submaps. If you declared one of these shortcuts with a
-different spelling or a physical keycode, adjust that declaration yourself.
-To restore the previous bindings, remove the preset line and reload Hyprland.
+| Switcher | Next | Previous |
+| --- | --- | --- |
+| Apps | `Super + Tab` | `Super + Shift + Tab` |
+| Workspaces | `Alt + Tab` | `Alt + Shift + Tab` |
+
+The preset replaces matching Omarchy bindings, including identical ones in
+other submaps. Adjust any matching shortcuts you defined with a different
+spelling or keycode. To undo the preset, remove its Lua line and reload Hyprland.
 
 ## Removal
 
