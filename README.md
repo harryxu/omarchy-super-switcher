@@ -18,14 +18,6 @@ Enabling the plugin registers each available default shortcut at runtime.
 Existing bindings take priority, including when Hyprland's report leaves an
 overlap uncertain. The plugin manages its own bindings through their handles.
 
-Hyprland 0.56 omits `ignore_mods` from its binding report. Existing bindings
-on the same key with different modifiers can therefore block the defaults.
-On stock Omarchy 4.5.0 with Hyprland 0.56, this affects the `1`, grave, and
-arrow shortcuts. Use a Hyprland version that reports modifier flags, or
-configure switcher shortcuts in your Hyprland configuration.
-
-If an earlier version replaced any Omarchy shortcuts, run `hyprctl reload`
-once after upgrading to restore bindings from your configuration.
 
 ## Keyboard and mouse
 
@@ -47,14 +39,6 @@ The app shortcut uses `1` on the main number row. When the switcher's global
 shortcuts are active, `Alt + 1` takes priority over tab or window navigation in
 Ghostty and Tmux, and `Ctrl + Alt + ←/→` takes priority over Ghostty split navigation.
 The default workspace shortcuts leave `Alt + ←/→` available for navigation in browsers and other apps.
-
-Keep Alt/Option held after pressing a shortcut to browse. Release Alt to
-activate your selection. If you change the base modifier to Super, hold and
-release Super instead. A quick tap switches without opening the panel.
-
-Hold the full shortcut to repeat the selection in that direction. Release the
-trigger key to stop repeating while keeping the switcher open. Releasing Ctrl
-also stops repeating for the workspace arrow shortcuts.
 
 You can also hold `A` after the app switcher opens. Keep it held to switch to a
 window on the current workspace. Release `A` to see all apps again.
