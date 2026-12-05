@@ -1,5 +1,74 @@
 # Changelog
 
+## Unreleased
+
+## v0.8.1
+
+- Confirm the binding report at registration before accepting shortcut presses.
+- Recheck Hyprland bindings before acting on a default shortcut. If the binding
+  report has changed, skip that press and refresh the switcher's bindings.
+
+## v0.8.0
+
+- Use `Alt+1` for app switching, `Alt+grave` for window switching, and
+  `Ctrl+Alt+Left/Right` for workspace switching when those shortcuts are free.
+- Preserve existing shortcuts during automatic registration and modifier changes.
+- Add an optional macOS preset with `Super+Tab` for apps and `Alt+Tab` for
+  workspaces. `macosShortcutConfig` prints the line that loads the preset.
+- Recognize the plugin's own bindings in Hyprland 0.57 reports and normalize
+  the reported key names used to check for conflicts.
+
+## v0.7.7
+
+### Changed
+
+- Automatically take over recognized stock Omarchy switcher shortcuts when
+  the binding report shows no competing custom or submap binding.
+- Restore configured bindings by reloading Hyprland when a takeover is
+  released on disable or after a modifier change.
+
+### Fixed
+
+- Give custom physical-key bindings that ignore modifiers priority. Treat
+  unreported modifier flags conservatively when checking for conflicts.
+
+## v0.7.6
+
+### Fixed
+
+- Give existing shortcuts that ignore modifiers priority. When Hyprland omits
+  binding flags, treat other bindings on the same key as possible conflicts
+  across modifier combinations.
+
+## v0.7.5
+
+### Fixed
+
+- Give shortcuts bound by physical keycode priority when they use the same
+  key and modifiers as a switcher shortcut.
+
+## v0.7.4
+
+### Fixed
+
+- Preserve existing Hyprland shortcuts during switcher setup and modifier
+  changes. The switcher skips occupied shortcuts and updates only its own
+  bindings.
+
+## v0.7.3
+
+### Fixed
+
+- Limit `Q` in the app switcher to windows with a matching reported app ID
+  or window class, so title matches cannot close unrelated windows.
+
+## v0.7.2
+
+### Added
+
+- Document how to rebuild the bundled rounded-icon shader from source and verify
+  it byte for byte. [Build and checksum record](https://github.com/harryxu/omarchy-super-switcher/blob/v0.7.2/docs/rounded-icon-shader.md)
+
 ## v0.7.1
 
 ### Changed

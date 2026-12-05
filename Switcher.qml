@@ -29,8 +29,11 @@ Item {
   property string workspacePreviewMode: "static"
   property string backgroundMode: "system"
   property int borderWidth: -1
-  property string appModifier: "super"
+  property string appModifier: "alt"
   property string workspaceModifier: "alt"
+  readonly property string bindingOwner: Date.now().toString(16) + Math.random().toString(16).slice(2)
+  property string verifiedBindingScan: ""
+  property var verifiedBindingSnapshot: null
 
   FileView {
     id: previewModeFile
@@ -54,7 +57,7 @@ Item {
       var parsed = SwitcherKeys.parseModifierConfig(text())
       root.applyShortcutModifiers(parsed.apps, parsed.workspaces)
     }
-    onLoadFailed: root.applyShortcutModifiers("super", "alt")
+    onLoadFailed: root.applyShortcutModifiers("alt", "alt")
   }
 
   FileView {
@@ -109,7 +112,7 @@ Item {
     if (submapControl.running) return
     submapControl.entering = panel.showRequested
     submapControl.generation = panel.releaseGeneration
-    var command = SwitcherKeys.submapCommand(panel.showRequested, root.appModifier, root.workspaceModifier)
+    var command = SwitcherKeys.submapCommand(panel.showRequested)
     // Read the current options as part of entering the submap, including changes made since a reload.
     submapControl.readingBlur = panel.showRequested && root.backgroundMode !== "translucent"
     submapControl.command = submapControl.readingBlur
@@ -216,6 +219,8 @@ Item {
   function restoreRuntimeConfig() {
     // Theme changes reload Hyprland without recreating this plugin. The
     // compositor discards runtime bindings and layer rules during that reload.
+    root.verifiedBindingScan = ""
+    checkShortcut.pending = []
     registerBindings.request()
     bindRetry.attempts = 0
     bindRetry.restart()
@@ -364,16 +369,22 @@ Item {
   }
 
   function quitApp(id) {
-    // Q quits the selected application across workspaces, even when A limits
-    // the displayed list. Resolve live windows instead of stale HUD addresses.
-    var plan = SwitcherModel.quitPlan(Hyprland.toplevels.values || [], root.appEntries(), id)
+    var selected = panel.apps[panel.selectedIndex]
+    if (!selected || selected.id !== id || !selected.quitId) return
+    var windows = Hyprland.toplevels.values || []
+    var entries = root.appEntries()
+    var anchor = windows.find(function(window) { return window && window.address === selected.addresses[0] })
+    var quitId = selected.quitId
+    if (SwitcherModel.quitAppId(anchor, entries) !== quitId) { root.refreshApps(); return }
+    // Q uses the selected window's identity even when A limits the displayed list.
+    var plan = SwitcherModel.quitPlan(windows, entries, quitId)
     if (plan.dialog) { root.showQuitDialog(plan.dialog); return }
     if (!plan.windows.length) { root.refreshApps(); return }
     for (var i = 0; i < root.quitRequests.length; i++) {
-      if (root.quitRequests[i].id === id) return
+      if (root.quitRequests[i].id === quitId) return
     }
     root.quitRequests = root.quitRequests.concat([{
-      id: id, expires: Date.now() + 5000,
+      id: quitId, expires: Date.now() + 5000,
       addresses: plan.windows.map(function(window) { return window.address })
     }])
     for (var j = 0; j < plan.windows.length; j++) {
@@ -492,12 +503,12 @@ Item {
       root.borderWidth = parsed
       return value
     }
-    function shortcutModifiers(): string { return root.appModifier + " " + root.workspaceModifier }
+    function shortcutModifiers(): string { return root.appModifier + " ctrl+" + root.workspaceModifier }
     function setShortcutModifiers(apps: string, workspaces: string): string {
       var nextApps = SwitcherKeys.normalizeModifier(apps, "")
-      var nextWorkspaces = SwitcherKeys.normalizeModifier(workspaces, "")
-      if (!nextApps || !nextWorkspaces || nextApps === nextWorkspaces)
-        return "Expected distinct modifiers: super alt or alt super."
+      var nextWorkspaces = SwitcherKeys.normalizeWorkspaceModifier(workspaces)
+      if (!nextApps || !nextWorkspaces)
+        return "Expected alt or super for each mode. Workspace shortcuts also use Ctrl."
       var value = nextApps + " " + nextWorkspaces
       shortcutModifiersFile.setText(value + "\n")
       shortcutModifiersFile.reload()
@@ -505,7 +516,10 @@ Item {
       if (!shortcutModifiersFile.loaded || shortcutModifiersFile.text().trim() !== value)
         return "Could not save shortcut modifiers."
       root.applyShortcutModifiers(nextApps, nextWorkspaces)
-      return value
+      return shortcutModifiers()
+    }
+    function macosShortcutConfig(): string {
+      return SwitcherKeys.macosShortcutConfig()
     }
     // All switchers share this IPC command, including during the hold delay.
     function altTabCancel(): void { panel.cancel() }
@@ -524,6 +538,11 @@ Item {
       if (String(event.name) === "custom") {
         // Physical shortcuts and hold decisions arrive in compositor order over socket2.
         var data = String(event.data)
+        var check = /^harryxu\.super-switcher check ([0-9a-f]+-[0-9]+) ([0-9]+(?:,[0-9]+)*) (-?1) (none|[0-9,]+) (apps|localApps|windows|workspaces) ([0-9]+)$/.exec(data)
+        if (check) {
+          checkShortcut.request(check)
+          return
+        }
         var press = /^harryxu\.super-switcher press (-?1) (none|[0-9,]+) (apps|localApps|windows|workspaces) ([0-9]+)$/.exec(data)
         if (press) {
           switcherIpc.shortcutPressed(Number(press[1]), press[2], press[3], Number(press[4]))
@@ -536,6 +555,7 @@ Item {
         // restoring them, rather than leave a visible panel with drag enabled.
         panel.cancel()
         root.clearSwitchFocus()
+        root.verifiedBindingScan = ""
         Qt.callLater(root.restoreRuntimeConfig)
       } else if (String(event.name) === "submap"
                  && String(event.data) !== SwitcherKeys.submapName
@@ -718,18 +738,99 @@ Item {
   }
 
   HyprlandProcess {
+    id: checkShortcut
+    property var pending: []
+    property var checking: null
+    command: ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand()]
+    stdout: StdioCollector { id: pressBindingList }
+
+    function request(press) {
+      if (press[1] !== root.verifiedBindingScan) {
+        if (press[1] === registerBindings.scan && !registerBindings.running && !listBindings.running)
+          registerBindings.request()
+        return
+      }
+      if (pending.length >= 8) return
+      pending.push(press)
+      if (!running) runNext()
+    }
+    function runNext() {
+      if (!pending.length) return
+      checking = pending.shift()
+      running = true
+    }
+    onExited: function(exitCode, exitStatus) {
+      var press = checking
+      checking = null
+      if (exitCode !== 0 || exitStatus !== 0) {
+        pending = []
+        return
+      }
+      if (press && press[1] === root.verifiedBindingScan) {
+        var current = SwitcherKeys.parseBindingSnapshot(pressBindingList.text)
+        if (SwitcherKeys.bindingSnapshotMatches(root.verifiedBindingSnapshot, current, press[2].split(","))) {
+          switcherIpc.shortcutPressed(Number(press[3]), press[4], press[5], Number(press[6]))
+        } else {
+          // Check outside the compositor's key callback. A changed report yields
+          // this press, then updates which of our bindings are enabled.
+          root.restoreRuntimeConfig()
+        }
+      }
+      runNext()
+    }
+  }
+
+  HyprlandProcess {
     id: registerBindings
     property bool pending: false
-    command: ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
-      + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier)]
+    property string scan: ""
+    property var snapshot: null
+    stdout: StdioCollector { id: registrationBindingList }
     function request() {
-      if (running) pending = true
-      else running = true
+      if (running || listBindings.running) pending = true
+      else listBindings.request()
     }
-    onExited: {
+    function runPending() {
       if (!pending) return
       pending = false
+      listBindings.request()
+    }
+    onExited: function(exitCode, exitStatus) {
+      var response = registrationBindingList.text
+      if (!pending && exitCode === 0 && exitStatus === 0 && response.trim().endsWith("\nok")
+          && SwitcherKeys.bindingSnapshotMatches(snapshot, SwitcherKeys.parseBindingSnapshot(response))) {
+        // The registration batch reads the table immediately before applying.
+        // Callbacks for an unconfirmed scan never reach the switcher.
+        root.verifiedBindingSnapshot = snapshot
+        root.verifiedBindingScan = scan
+      }
+      runPending()
+    }
+  }
+
+  HyprlandProcess {
+    id: listBindings
+    property int revision: 0
+    property string scan: ""
+    function request() {
+      scan = root.bindingOwner + "-" + (++revision)
+      command = ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand(scan)]
       running = true
+    }
+    stdout: StdioCollector { id: bindingList }
+    onExited: function(exitCode, exitStatus) {
+      if (registerBindings.pending || exitCode !== 0 || exitStatus !== 0) {
+        registerBindings.runPending()
+        return
+      }
+      var bindings = SwitcherKeys.parseBindingSnapshot(bindingList.text)
+      if (!bindings) return
+      registerBindings.snapshot = bindings
+      registerBindings.scan = scan
+      registerBindings.command = ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand() + ";eval "
+        + SwitcherKeys.layerSetupCommand()
+        + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings, root.bindingOwner, scan)]
+      registerBindings.running = true
     }
   }
 
@@ -742,7 +843,7 @@ Item {
     onTriggered: {
       bindRetry.attempts++
       if (bindRetry.attempts > 8) bindRetry.stop()
-      else if (!registerBindings.running) registerBindings.request()
+      else if (!registerBindings.running && !listBindings.running) registerBindings.request()
     }
   }
 
@@ -756,5 +857,5 @@ Item {
 
   // Cleanup must outlive this component, but the detached helper has a deadline.
   Component.onDestruction: Quickshell.execDetached(["timeout", "--signal=KILL", "1s",
-    "hyprctl", "eval", SwitcherKeys.submapCommand(false, root.appModifier, root.workspaceModifier)])
+    "hyprctl", "eval", SwitcherKeys.cleanupBindingsCommand(root.bindingOwner)])
 }

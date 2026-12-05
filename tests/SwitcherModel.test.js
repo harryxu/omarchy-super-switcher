@@ -114,18 +114,44 @@ test("workspace membership uses the live object before stale IPC data and suppor
   assert.equal(model.windowInWorkspace(null, 1), false)
 })
 
-test("quit targets include every window of the selected app across workspaces", () => {
+test("quit targets include identified windows of the selected app across workspaces", () => {
   const first = window("0x1", "code", { workspace: { id: 1 } })
   const second = window("0x2", "CODE", { workspace: { id: -1337 } })
   const other = window("0x3", "Nautilus", { workspace: { id: 1 } })
   const closed = window("0x4", "code", { mapped: false })
-  const windows = [first, second, other, closed]
+  const titleMatch = window("0x5", "", { initialTitle: "Code", workspace: { id: 2 } })
+  const windows = [first, second, other, closed, titleMatch]
   const local = model.buildApps(windows, entries, [], 1)
-  const plan = model.quitPlan(windows, entries, local[0].id)
+  const plan = model.quitPlan(windows, entries, local[0].quitId)
   assert.deepEqual(plain(plan.windows.map(value => value.address)), ["0x1", "0x2"])
   assert.equal(plan.dialog, null)
   assert.deepEqual(plain(model.quitPlan(windows, entries, "missing")), { windows: [], dialog: null })
   assert.deepEqual(plain(model.quitPlan(windows, entries, "")), { windows: [], dialog: null })
+
+  const titleOnly = model.buildApps(windows, entries, [], 2)[0]
+  assert.equal(titleOnly.id, local[0].id)
+  assert.deepEqual(plain(model.quitPlan(windows, entries, titleOnly.quitId)), { windows: [], dialog: null })
+  const [mostRecent] = model.buildApps(windows, entries, [titleMatch.address])
+  assert.equal(mostRecent.id, local[0].id)
+  assert.deepEqual(plain(model.quitPlan(windows, entries, mostRecent.quitId)), { windows: [], dialog: null })
+})
+
+test("quit accepts exact desktop entry aliases from Wayland and X11", () => {
+  const wayland = window("0x1", "org.gnome.Nautilus")
+  const x11 = { address: "0x2", lastIpcObject: { class: "Nautilus", mapped: true } }
+  const windows = [wayland, x11]
+  const [app] = model.buildApps(windows, entries, [])
+  assert.deepEqual(plain(model.quitPlan(windows, entries, app.quitId).windows.map(value => value.address)), ["0x1", "0x2"])
+})
+
+test("quit keeps browser web-app IDs separate when their display name matches", () => {
+  const first = window("0x1", "chrome-web.whatsapp.com__-Default")
+  const second = window("0x2", "chrome-web.whatsapp.com__-Default-2")
+  const windows = [first, second]
+  const [app] = model.buildApps(windows, entries, [])
+  assert.equal(app.id, "WhatsApp")
+  assert.deepEqual(plain(app.addresses), ["0x1", "0x2"])
+  assert.deepEqual(plain(model.quitPlan(windows, entries, app.quitId).windows.map(value => value.address)), ["0x1"])
 })
 
 test("quit yields to an existing modal without requesting more window closes", () => {
@@ -147,16 +173,20 @@ test("quit detects save dialogs with a different app ID by their native parent",
   const plan = model.quitPlan([parent, unrelatedDialog, dialog, unrelated], entries, "code")
   assert.equal(plan.dialog, dialog)
   assert.deepEqual(plain(model.quitPlan([parent, unrelatedDialog, unrelated], entries, "code").windows.map(value => value.address)), ["0x1"])
+  dialog.wayland.appId = ""
+  assert.equal(model.quitPlan([parent, dialog], entries, "code").dialog, dialog)
 })
 
 test("quit yields to a new confirmation window when the client exports no parent", () => {
   const parent = window("0x1", "code")
   const dialog = window("0x2", "code")
   const other = window("0x3", "Nautilus")
+  const titleMatch = window("0x4", "", { title: "Code" })
   const plan = model.quitPlan([parent, other, dialog], entries, "code", ["0x1"])
   assert.equal(plan.dialog, dialog)
   assert.deepEqual(plain(plan.windows), [])
   assert.equal(model.quitPlan([parent, other], entries, "code", ["0x1"]).dialog, null)
+  assert.equal(model.quitPlan([parent, titleMatch], entries, "code", ["0x1"]).dialog, null)
 })
 
 test("removing the selected app selects its next neighbor and clamps at the end", () => {
@@ -179,7 +209,7 @@ test("skips closed or unidentified windows and tolerates missing desktop entries
   const apps = plain(model.buildApps([
     null, {}, window("0x1", "", {}), window("0x2", "code", { mapped: false }), window("0x3", "unknown-app"),
   ], entries, ["0x2"]))
-  assert.deepEqual(apps, [{ id: "unknown-app", name: "unknown app", icon: "", addresses: ["0x3"] }])
+  assert.deepEqual(apps, [{ id: "unknown-app", name: "unknown app", icon: "", addresses: ["0x3"], quitId: "unknown-app" }])
 })
 
 test("ignores title-only toplevels until the compositor opens a window", () => {
@@ -196,7 +226,7 @@ test("ignores title-only toplevels until the compositor opens a window", () => {
   settings.workspace = { id: 1 }
   assert.deepEqual(plain(model.buildApps(windows, entries, []).map(app => app.addresses)), [[settings.address]])
   assert.deepEqual(plain(model.buildWindows(windows, entries, settings.title).map(entry => entry.id)), [settings.address])
-  assert.deepEqual(plain(model.quitPlan(windows, entries, settings.title).windows.map(value => value.address)), [settings.address])
+  assert.deepEqual(plain(model.quitPlan(windows, entries, settings.title)), { windows: [], dialog: null })
 })
 
 test("recording focus moves only that window to the front without mutating history", () => {
@@ -247,9 +277,9 @@ test("identifies classless Wayland windows from their titles and desktop entries
 
   const apps = plain(model.buildApps([main, meeting, generic, untitled, unknown], feishuEntries, []))
   assert.deepEqual(apps, [
-    { id: "bytedance-feishu", name: "Feishu", icon: "bytedance-feishu", addresses: ["0x10", "0x11"] },
-    { id: "org.example.Chat", name: "Localized Chat", icon: "team-chat", addresses: ["0x12"] },
-    { id: "Scratch Pad", name: "Scratch Pad", icon: "", addresses: ["0x14"] },
+    { id: "bytedance-feishu", name: "Feishu", icon: "bytedance-feishu", addresses: ["0x10", "0x11"], quitId: "" },
+    { id: "org.example.Chat", name: "Localized Chat", icon: "team-chat", addresses: ["0x12"], quitId: "" },
+    { id: "Scratch Pad", name: "Scratch Pad", icon: "", addresses: ["0x14"], quitId: "" },
   ])
 
   const localizedEntries = [
