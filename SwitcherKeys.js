@@ -28,12 +28,13 @@ function trackShortcutCommand() {
   // code so repeat survives a layout or modifier mapping different from the default.
   return "local shortcut = _G.harryxu_super_switcher_shortcut "
     + "if not shortcut then shortcut = { id = 0 } _G.harryxu_super_switcher_shortcut = shortcut end "
-    + "shortcut.press = function(direction, mode, requireCtrl) "
+    + "shortcut.press = function(direction, mode, requireCtrl, check) "
     + captureShortcutModifiers
     + "shortcut.id = shortcut.id + 1 shortcut.key = shortcut.last_key shortcut.modifiers = held "
     + "shortcut.require_ctrl = requireCtrl "
     + 'if mode == "apps" and ' + localScope + ' then mode = "localApps" end '
-    + 'hl.dispatch(hl.dsp.event("harryxu.super-switcher press " .. direction .. " " .. keycodes .. " " .. mode .. " " .. shortcut.id)) end '
+    + 'local event = check and "check " .. check or "press" '
+    + 'hl.dispatch(hl.dsp.event("harryxu.super-switcher " .. event .. " " .. direction .. " " .. keycodes .. " " .. mode .. " " .. shortcut.id)) end '
     + "shortcut.is_held = function(released) "
     + "if not shortcut.key or shortcut.key == released or not hl.is_key_down(shortcut.key) then return false end "
     + 'if shortcut.require_ctrl and not ((released ~= 37 and hl.is_key_down("Control_L")) '
@@ -117,12 +118,26 @@ function bindingApplies(binding, modmask, submap) {
     && (binding.submap === submap || binding.submap_universal === true || binding.submap_universal === "true")
 }
 
-function bindingOwner(binding) {
+function luaBindingId(binding) {
   // Hyprland 0.57 reports Lua dispatchers as function addresses. Match the
   // callback ID in arg against retained handles for either report format.
   var arg = String(binding.arg)
   var luaDispatcher = binding.dispatcher === "__lua" || /^function: 0x[0-9a-f]+$/i.test(binding.dispatcher)
-  return JSON.stringify(luaDispatcher && /^[0-9]+$/.test(arg) ? arg : "foreign")
+  return luaDispatcher && /^[0-9]+$/.test(arg) ? arg : ""
+}
+
+function bindingOwner(binding) {
+  return JSON.stringify(luaBindingId(binding) || "foreign")
+}
+
+function bindingSnapshotMatches(previous, current, ownedIds) {
+  if (!previous || !current || previous.some(function(binding) { return !binding })
+      || current.some(function(binding) { return !binding })) return false
+  var owned = new Set(ownedIds || [])
+  function foreign(bindings) {
+    return bindings.filter(function(binding) { return !owned.has(luaBindingId(binding)) })
+  }
+  return JSON.stringify(foreign(previous)) === JSON.stringify(foreign(current))
 }
 
 function physicalBindingCode(binding) {
@@ -217,18 +232,22 @@ function bindingCommand(appModifier, workspaceModifier, bindings, owner, scan) {
       chord = "${spec.chord}", description = "${spec.description}",
       global = ${bindingChecks(bindings, spec, "")},
       submap = ${bindingChecks(bindings, spec, submapName)},
-      action = function() shortcut.press(${spec.step}, "${spec.mode}", ${(spec.mask & 4) !== 0}) end
+      step = ${spec.step}, mode = "${spec.mode}", require_ctrl = ${(spec.mask & 4) !== 0}
     }`
   }).join(", ")
   return currentScan + trackShortcutCommand() + bindingStateCommand + `
     ${owner ? "state.owner = " + JSON.stringify(owner) : ""}
     local specs = { ${specs} }
-    local owned = {}
-    for _, installed in ipairs({ state.global, state.submap }) do
-      for _, binding in pairs(installed) do
-        if live(binding) and binding.arg then owned[binding.arg] = true end
+    local function ownedBindings()
+      local owned = {}
+      for _, installed in ipairs({ state.global, state.submap }) do
+        for _, binding in pairs(installed) do
+          if live(binding) and binding.arg then owned[tostring(binding.arg)] = true end
+        end
       end
+      return owned
     end
+    local owned = ownedBindings()
     state.available = owned
     state.checks = state.checks or { global = {}, submap = {} }
     local function configure(scope)
@@ -256,7 +275,7 @@ function bindingCommand(appModifier, workspaceModifier, bindings, owner, scan) {
               for _, candidate in ipairs(current.symbols) do
                 if not state.available[candidate[2]] and hl.is_key_down(candidate[1]) then return { ok = false } end
               end
-              spec.action()
+              shortcut.press(spec.step, spec.mode, spec.require_ctrl, state.press_check)
               return { ok = true }
             end, { auto_consuming = true, description = spec.description })
             installed[id] = binding
@@ -275,6 +294,10 @@ function bindingCommand(appModifier, workspaceModifier, bindings, owner, scan) {
       configure("submap")
       ${escapeBindingCommand}
     end)
+    ${scan ? `local ids = {}
+    for arg in pairs(ownedBindings()) do table.insert(ids, arg) end
+    if live(state.escape) and state.escape.arg then table.insert(ids, tostring(state.escape.arg)) end
+    state.press_check = ${JSON.stringify(scan + " ")} .. table.concat(ids, ",")` : "state.press_check = nil"}
   `
 }
 
@@ -392,7 +415,8 @@ if (typeof module !== "undefined") module.exports = {
   cycleCommand: cycleCommand, bindingCommand: bindingCommand, shortcutHeldCommand: shortcutHeldCommand,
   parseHeldKeys: parseHeldKeys, pendingCommand: pendingCommand, releaseCommand: releaseCommand,
   bindingSnapshotCommand: bindingSnapshotCommand, cleanupBindingsCommand: cleanupBindingsCommand,
-  parseBindingSnapshot: parseBindingSnapshot, macosShortcutConfig: macosShortcutConfig,
+  parseBindingSnapshot: parseBindingSnapshot, bindingSnapshotMatches: bindingSnapshotMatches,
+  macosShortcutConfig: macosShortcutConfig,
   submapName: submapName, submapCommand: submapCommand,
   normalizeModifier: normalizeModifier, normalizeWorkspaceModifier: normalizeWorkspaceModifier,
   parseModifierConfig: parseModifierConfig,

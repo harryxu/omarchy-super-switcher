@@ -34,6 +34,9 @@ priority over these application shortcuts when active.
 - Retain and enable or disable only the plugin's own binding handles. Recheck
   availability after a compositor reload. Disable the plugin's handles on
   teardown.
+- Confirm the binding report captured in the registration batch before accepting
+  that scan. Each default shortcut press checks a fresh report asynchronously.
+  If the report changed, skip that press and refresh the switcher's bindings.
 - Keep quick taps, modifier-release activation, and the app switcher's `A`
   workspace filter. Standard enablement registers all three modes when the
   compositor report can establish that the default chords are available.

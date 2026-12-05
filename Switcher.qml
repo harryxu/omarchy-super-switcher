@@ -32,6 +32,8 @@ Item {
   property string appModifier: "alt"
   property string workspaceModifier: "alt"
   readonly property string bindingOwner: Date.now().toString(16) + Math.random().toString(16).slice(2)
+  property string verifiedBindingScan: ""
+  property var verifiedBindingSnapshot: null
 
   FileView {
     id: previewModeFile
@@ -217,6 +219,8 @@ Item {
   function restoreRuntimeConfig() {
     // Theme changes reload Hyprland without recreating this plugin. The
     // compositor discards runtime bindings and layer rules during that reload.
+    root.verifiedBindingScan = ""
+    checkShortcut.pending = []
     registerBindings.request()
     bindRetry.attempts = 0
     bindRetry.restart()
@@ -534,6 +538,11 @@ Item {
       if (String(event.name) === "custom") {
         // Physical shortcuts and hold decisions arrive in compositor order over socket2.
         var data = String(event.data)
+        var check = /^harryxu\.super-switcher check ([0-9a-f]+-[0-9]+) ([0-9]+(?:,[0-9]+)*) (-?1) (none|[0-9,]+) (apps|localApps|windows|workspaces) ([0-9]+)$/.exec(data)
+        if (check) {
+          checkShortcut.request(check)
+          return
+        }
         var press = /^harryxu\.super-switcher press (-?1) (none|[0-9,]+) (apps|localApps|windows|workspaces) ([0-9]+)$/.exec(data)
         if (press) {
           switcherIpc.shortcutPressed(Number(press[1]), press[2], press[3], Number(press[4]))
@@ -546,6 +555,7 @@ Item {
         // restoring them, rather than leave a visible panel with drag enabled.
         panel.cancel()
         root.clearSwitchFocus()
+        root.verifiedBindingScan = ""
         Qt.callLater(root.restoreRuntimeConfig)
       } else if (String(event.name) === "submap"
                  && String(event.data) !== SwitcherKeys.submapName
@@ -728,8 +738,54 @@ Item {
   }
 
   HyprlandProcess {
+    id: checkShortcut
+    property var pending: []
+    property var checking: null
+    command: ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand()]
+    stdout: StdioCollector { id: pressBindingList }
+
+    function request(press) {
+      if (press[1] !== root.verifiedBindingScan) {
+        if (press[1] === registerBindings.scan && !registerBindings.running && !listBindings.running)
+          registerBindings.request()
+        return
+      }
+      if (pending.length >= 8) return
+      pending.push(press)
+      if (!running) runNext()
+    }
+    function runNext() {
+      if (!pending.length) return
+      checking = pending.shift()
+      running = true
+    }
+    onExited: function(exitCode, exitStatus) {
+      var press = checking
+      checking = null
+      if (exitCode !== 0 || exitStatus !== 0) {
+        pending = []
+        return
+      }
+      if (press && press[1] === root.verifiedBindingScan) {
+        var current = SwitcherKeys.parseBindingSnapshot(pressBindingList.text)
+        if (SwitcherKeys.bindingSnapshotMatches(root.verifiedBindingSnapshot, current, press[2].split(","))) {
+          switcherIpc.shortcutPressed(Number(press[3]), press[4], press[5], Number(press[6]))
+        } else {
+          // Check outside the compositor's key callback. A changed report yields
+          // this press, then updates which of our bindings are enabled.
+          root.restoreRuntimeConfig()
+        }
+      }
+      runNext()
+    }
+  }
+
+  HyprlandProcess {
     id: registerBindings
     property bool pending: false
+    property string scan: ""
+    property var snapshot: null
+    stdout: StdioCollector { id: registrationBindingList }
     function request() {
       if (running || listBindings.running) pending = true
       else listBindings.request()
@@ -739,7 +795,17 @@ Item {
       pending = false
       listBindings.request()
     }
-    onExited: runPending()
+    onExited: function(exitCode, exitStatus) {
+      var response = registrationBindingList.text
+      if (!pending && exitCode === 0 && exitStatus === 0 && response.trim().endsWith("\nok")
+          && SwitcherKeys.bindingSnapshotMatches(snapshot, SwitcherKeys.parseBindingSnapshot(response))) {
+        // The registration batch reads the table immediately before applying.
+        // Callbacks for an unconfirmed scan never reach the switcher.
+        root.verifiedBindingSnapshot = snapshot
+        root.verifiedBindingScan = scan
+      }
+      runPending()
+    }
   }
 
   HyprlandProcess {
@@ -759,7 +825,10 @@ Item {
       }
       var bindings = SwitcherKeys.parseBindingSnapshot(bindingList.text)
       if (!bindings) return
-      registerBindings.command = ["hyprctl", "eval", SwitcherKeys.layerSetupCommand()
+      registerBindings.snapshot = bindings
+      registerBindings.scan = scan
+      registerBindings.command = ["hyprctl", "--batch", SwitcherKeys.bindingSnapshotCommand() + ";eval "
+        + SwitcherKeys.layerSetupCommand()
         + SwitcherKeys.bindingCommand(root.appModifier, root.workspaceModifier, bindings, root.bindingOwner, scan)]
       registerBindings.running = true
     }

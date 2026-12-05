@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.8.1
+
+- Confirm the binding report at registration before accepting shortcut presses.
+- Recheck Hyprland bindings before acting on a default shortcut. If the binding
+  report has changed, skip that press and refresh the switcher's bindings.
+
 ## v0.8.0
 
 - Use `Alt+1` for app switching, `Alt+grave` for window switching, and

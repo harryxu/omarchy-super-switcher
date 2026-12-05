@@ -525,6 +525,25 @@ test("a later scan detects a new conflict without deleting any binding across su
   `)
 })
 
+test("a shortcut added after the registration scan cannot dispatch an unchecked switch", () => {
+  const before = [reportedBinding("TAB", 64)]
+  const registered = reportedBinding("grave", 8, { dispatcher: "__lua", arg: "3" })
+  const late = reportedBinding("grave", 8, { dispatcher: "__lua", arg: "51" })
+  const events = lua(`
+    _G.harryxu_super_switcher_scan = "owner-1"
+    ${keys.bindingCommand("alt", "alt", before, "owner", "owner-1")}
+    local other = hl.bind("ALT + grave", function() print("custom action") end)
+    invoke("ALT + grave")
+    other.callback()
+  `, [64]).split("\n")
+  assert.match(events[0], /^harryxu\.super-switcher check owner-1 [0-9,]+ 1 64 windows 1$/)
+  assert.equal(events[1], "custom action")
+  assert(!keys.bindingSnapshotMatches(before, [...before, late]))
+  assert(keys.bindingSnapshotMatches(before, [...before, registered], ["3"]))
+  assert(!keys.bindingSnapshotMatches(before, [...before, registered, late], ["3"]))
+  assert(!keys.bindingSnapshotMatches(before, null, ["3"]))
+})
+
 for (const dispatcher of ["__lua", "function: 0x55f3da4e1dd0"]) {
   test(`a subsequent scan recognizes only retained Lua callbacks reported as ${dispatcher}`, () => {
     const owned = reportedBinding("", 8, { keycode: 10, dispatcher, arg: "2", ignore_mods: undefined })
