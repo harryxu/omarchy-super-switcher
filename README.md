@@ -146,7 +146,11 @@ with the new output. The Lua line loads the installed [macOS preset](preset-maco
 | Switcher | Next | Previous |
 | --- | --- | --- |
 | Apps | `Super + Tab` | `Super + Shift + Tab` |
+| Focused app's windows | `Super + grave` | `Super + Shift + grave` |
 | Workspaces | `Alt + Tab` | `Alt + Shift + Tab` |
+
+The window shortcuts use the key above `Tab` on a US keyboard (`code:49`)
+and replace Omarchy's Quake console shortcuts on that key.
 
 The preset replaces matching Omarchy bindings, including identical ones in
 other submaps. Adjust any matching shortcuts you defined with a different

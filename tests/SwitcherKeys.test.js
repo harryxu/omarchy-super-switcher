@@ -656,23 +656,33 @@ test("an in-place update disables legacy callbacks without changing foreign bind
   `)
 })
 
-test("macOS configuration dispatches app and workspace switching when the plugin is enabled", () => {
+test("macOS configuration dispatches app, window, and workspace switching when the plugin is enabled", () => {
   assert.equal(lua(`
     dofile("preset-macos.lua")
     assert(not invoke("SUPER + TAB").ok, "The snippet yields when the plugin is disabled")
     ${keys.bindingCommand("alt", "alt", [], "owner")}
     invoke("SUPER + TAB")
+    invoke("SUPER + code:49", "", 49)
+    release(133)
+    keyEvent(64, 1)
     invoke("ALT + TAB")
     ${keys.submapCommand(true)}
+    release(64)
+    keyEvent(133, 1)
     invoke("SUPER + SHIFT + TAB", currentSubmap)
+    invoke("SUPER + SHIFT + code:49", currentSubmap, 49)
+    release(133)
+    keyEvent(64, 1)
     invoke("ALT + SHIFT + TAB", currentSubmap)
     ${keys.cleanupBindingsCommand("owner")}
     assert(not invoke("ALT + SHIFT + TAB").ok)
-  `, [64]), [
-    "harryxu.super-switcher press 1 64 apps 1",
-    "harryxu.super-switcher press 1 64 workspaces 2",
-    "harryxu.super-switcher press -1 64 apps 3",
-    "harryxu.super-switcher press -1 64 workspaces 4",
+  `, [133]), [
+    "harryxu.super-switcher press 1 133 apps 1",
+    "harryxu.super-switcher press 1 133 windows 2",
+    "harryxu.super-switcher press 1 64 workspaces 3",
+    "harryxu.super-switcher press -1 133 apps 4",
+    "harryxu.super-switcher press -1 133 windows 5",
+    "harryxu.super-switcher press -1 64 workspaces 6",
   ].join("\n"))
 })
 
@@ -680,7 +690,10 @@ test("the macOS output includes copy instructions and loads the installed preset
   const include = keys.macosShortcutConfig()
   assert.match(include, /^-- Paste both lines[^\n]*bindings\.lua[^\n]*hyprctl reload\.\ndofile\([^\n]*\)$/)
   assert.equal(lua(`
-    local chords = {"SUPER + TAB", "SUPER + SHIFT + TAB", "ALT + TAB", "ALT + SHIFT + TAB"}
+    local chords = {
+      "SUPER + TAB", "SUPER + SHIFT + TAB", "SUPER + code:49", "SUPER + SHIFT + code:49",
+      "ALT + TAB", "ALT + SHIFT + TAB",
+    }
     local function stock() error("A stock binding was left in the preset") end
     for _, chord in ipairs(chords) do hl.bind(chord, stock) end
     hl.bind("ALT + TAB", stock)
@@ -707,7 +720,7 @@ test("the macOS output includes copy instructions and loads the installed preset
         assert(preset.options.description:find("macOS preset", 1, true))
       end
     end
-    assert(#bindings == 9)
+    assert(#bindings == 13)
     assert(findBinding("ALT + code:10") == other)
   `), "")
 })

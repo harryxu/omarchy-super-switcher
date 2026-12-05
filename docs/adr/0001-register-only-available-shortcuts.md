@@ -60,12 +60,14 @@ when set.
 | Mode | Forward | Reverse |
 | --- | --- | --- |
 | App switcher | `Super+Tab` | `Super+Shift+Tab` |
+| Focused app's window switcher | `Super+grave` | `Super+Shift+grave` |
 | Workspace switcher | `Alt+Tab` | `Alt+Shift+Tab` |
 
 The app switcher continues to use `Alt+1` and `Alt+Shift+1` by default.
 
-The preset file removes the four Omarchy binding declarations before adding
-the preset. Hyprland also removes identical declarations in other submaps.
+The preset file removes matching Omarchy bindings before adding the preset.
+The window shortcuts use `code:49` to match Omarchy's Quake console bindings.
+Hyprland also removes identical declarations in other submaps.
 Physical keycodes and alternate spellings require a separate manual adjustment.
 The user applies or undoes the preset by adding or removing the line and
 reloading Hyprland. Plugin updates also update the referenced preset file, so

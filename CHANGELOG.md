@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `Super+grave` and `Super+Shift+grave` to the macOS preset to cycle the
+  focused app's windows.
+
 ## v0.8.1
 
 - Confirm the binding report at registration before accepting shortcut presses.

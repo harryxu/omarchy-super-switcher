@@ -19,5 +19,7 @@ end
 
 bindPreset("SUPER + TAB", "App switcher next", 1, "apps")
 bindPreset("SUPER + SHIFT + TAB", "App switcher prev", -1, "apps")
+bindPreset("SUPER + code:49", "Window switcher next", 1, "windows")
+bindPreset("SUPER + SHIFT + code:49", "Window switcher prev", -1, "windows")
 bindPreset("ALT + TAB", "Workspace switcher next", 1, "workspaces")
 bindPreset("ALT + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces")
