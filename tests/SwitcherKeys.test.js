@@ -686,6 +686,40 @@ test("macOS configuration dispatches app, window, and workspace switching when t
   ].join("\n"))
 })
 
+test("the macOS preset takes the place of automatic switcher shortcuts only", () => {
+  assert.equal(lua(`
+    local function register()
+      ${keys.bindingCommand("alt", "alt", [], "owner")}
+    end
+    local defaults = {
+      "ALT + code:10", "ALT + SHIFT + code:10", "ALT + grave", "ALT + SHIFT + grave",
+      "CTRL + ALT + RIGHT", "CTRL + ALT + LEFT",
+    }
+    register()
+    local other = hl.bind("ALT + code:10", function() end)
+    dofile("preset-macos.lua")
+    register()
+    register()
+    for _, scope in ipairs({"", "${keys.submapName}"}) do
+      for _, chord in ipairs(defaults) do
+        local binding = findBinding(chord, scope)
+        assert(not binding or binding == other, "Still registered: " .. chord .. " in " .. scope)
+      end
+      assert(findBinding("SUPER + TAB", scope))
+    end
+    assert(other:is_enabled())
+    assert(findBinding("Escape", "${keys.submapName}"))
+
+    -- Simulate reloading Hyprland without the preset include.
+    for i = #bindings, 1, -1 do table.remove(bindings, i) end
+    register()
+    for _, scope in ipairs({"", "${keys.submapName}"}) do
+      for _, chord in ipairs(defaults) do assert(findBinding(chord, scope)) end
+      assert(not findBinding("SUPER + TAB", scope))
+    end
+  `), "")
+})
+
 test("the macOS output includes copy instructions and loads the installed preset", () => {
   const include = keys.macosShortcutConfig()
   assert.match(include, /^-- Paste both lines[^\n]*bindings\.lua[^\n]*hyprctl reload\.\ndofile\([^\n]*\)$/)

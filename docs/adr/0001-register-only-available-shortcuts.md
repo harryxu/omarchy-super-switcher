@@ -63,7 +63,10 @@ when set.
 | Focused app's window switcher | `Super+grave` | `Super+Shift+grave` |
 | Workspace switcher | `Alt+Tab` | `Alt+Shift+Tab` |
 
-The app switcher continues to use `Alt+1` and `Alt+Shift+1` by default.
+While the macOS preset is loaded, the plugin skips automatic shortcut
+registration and disables any previously registered automatic switcher handles
+in both the global scope and the switcher submap. Hyprland reload restores
+automatic registration when the preset is removed.
 
 The preset file removes matching Omarchy bindings before adding the preset.
 The window shortcuts use `code:49` to match Omarchy's Quake console bindings.

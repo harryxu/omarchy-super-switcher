@@ -4,6 +4,8 @@
 
 - Add `Super+grave` and `Super+Shift+grave` to the macOS preset to cycle the
   focused app's windows.
+- When the macOS preset is loaded, use its shortcuts in place of the plugin's
+  automatic app, window, and workspace shortcuts.
 
 ## v0.8.1
 

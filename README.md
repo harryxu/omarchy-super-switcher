@@ -152,9 +152,13 @@ with the new output. The Lua line loads the installed [macOS preset](preset-maco
 The window shortcuts use the key above `Tab` on a US keyboard (`code:49`)
 and replace Omarchy's Quake console shortcuts on that key.
 
+While the preset is loaded, it takes the place of the plugin's automatic app,
+window, and workspace shortcuts, including shortcuts with saved modifiers.
+
 The preset replaces matching Omarchy bindings, including identical ones in
 other submaps. Adjust any matching shortcuts you defined with a different
-spelling or keycode. To undo the preset, remove its Lua line and reload Hyprland.
+spelling or keycode. Remove the preset's Lua line and reload Hyprland to
+restore automatic shortcut registration.
 
 ## Removal
 

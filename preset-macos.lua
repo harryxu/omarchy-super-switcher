@@ -1,8 +1,10 @@
+local presetBindings = {}
+
 local function bindPreset(chord, description, direction, mode)
   hl.unbind(chord)
 
   local function bind()
-    hl.bind(chord, function()
+    return hl.bind(chord, function()
       local state = _G.harryxu_super_switcher_bindings
       local shortcut = _G.harryxu_super_switcher_shortcut
       if not state or not state.owner or not shortcut or not shortcut.press then
@@ -13,7 +15,7 @@ local function bindPreset(chord, description, direction, mode)
     end, { auto_consuming = true, description = description .. " (macOS preset)" })
   end
 
-  bind()
+  table.insert(presetBindings, bind())
   hl.define_submap("harryxu-super-switcher", bind)
 end
 
@@ -23,3 +25,5 @@ bindPreset("SUPER + code:49", "Window switcher next", 1, "windows")
 bindPreset("SUPER + SHIFT + code:49", "Window switcher prev", -1, "windows")
 bindPreset("ALT + TAB", "Workspace switcher next", 1, "workspaces")
 bindPreset("ALT + SHIFT + TAB", "Workspace switcher prev", -1, "workspaces")
+
+_G.harryxu_super_switcher_macos_bindings = presetBindings

@@ -238,6 +238,13 @@ function bindingCommand(appModifier, workspaceModifier, bindings, owner, scan) {
   return currentScan + trackShortcutCommand() + bindingStateCommand + `
     ${owner ? "state.owner = " + JSON.stringify(owner) : ""}
     local specs = { ${specs} }
+    -- A reload without the preset expires its handles and restores automatic shortcuts.
+    for _, binding in ipairs(_G.harryxu_super_switcher_macos_bindings or {}) do
+      if live(binding) and binding:is_enabled() ~= nil then
+        specs = {}
+        break
+      end
+    end
     local function ownedBindings()
       local owned = {}
       for _, installed in ipairs({ state.global, state.submap }) do
